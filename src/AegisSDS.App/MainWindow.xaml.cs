@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using AegisSDS.App.ViewModels;
 
 namespace AegisSDS.App;
 
@@ -10,7 +11,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ApplyDarkTitleBar();
+
+        // Any user activity restarts the vault's inactivity timer.
+        PreviewMouseDown += (_, _) => Vm?.Vault.Touch();
+        PreviewKeyDown += (_, _) => Vm?.Vault.Touch();
+        PreviewMouseWheel += (_, _) => Vm?.Vault.Touch();
+
+        // Leave nothing unlocked, and nothing on the clipboard, when the app closes.
+        Closing += (_, _) => Vm?.Vault.Lock();
     }
+
+    private MainViewModel? Vm => DataContext as MainViewModel;
 
     // Windows draws the title bar, so we ask the window manager (DWM) to colour it.
     // Dark mode flag: Windows 10 1809+. Custom caption/border/text colours: Windows 11 only,
