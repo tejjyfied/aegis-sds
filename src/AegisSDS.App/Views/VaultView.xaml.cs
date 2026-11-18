@@ -1,15 +1,14 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using AegisSDS.App.ViewModels;
 
 namespace AegisSDS.App.Views;
 
 public partial class VaultView : UserControl
 {
-    // PasswordBox cannot be data-bound on purpose, so this code-behind keeps the
-    // masked box and the "show password" text box in step with the view model.
+    // The entry password has a masked box and a "show password" text box. This code-behind
+    // keeps both in step with the view model.
     private bool _syncing;
 
     public VaultView()
@@ -51,21 +50,23 @@ public partial class VaultView : UserControl
 
     // ----- Master password screens -----
 
+    private void SetupPassword_PasswordChanged(object? sender, EventArgs e)
+        => Vm?.UpdateSetupStrength(SetupPassword.Password);
+
     private async void CreateButton_Click(object sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
         await Vm.CreateVaultAsync(SetupPassword.Password, SetupConfirm.Password);
     }
 
-    private async void UnlockButton_Click(object sender, RoutedEventArgs e)
+    private async void UnlockButton_Click(object sender, RoutedEventArgs e) => await UnlockAsync();
+
+    private async void UnlockPassword_EnterPressed(object? sender, EventArgs e) => await UnlockAsync();
+
+    private async Task UnlockAsync()
     {
         if (Vm is null) return;
         await Vm.UnlockAsync(UnlockPassword.Password);
-    }
-
-    private void UnlockPassword_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) UnlockButton_Click(sender, e);
     }
 
     // ----- Entry password field -----

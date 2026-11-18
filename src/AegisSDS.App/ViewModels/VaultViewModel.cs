@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Threading;
 using AegisSDS.App.Services;
+using AegisSDS.Core.Security;
 using AegisSDS.Core.Vault;
 
 namespace AegisSDS.App.ViewModels;
@@ -89,6 +90,11 @@ public sealed class VaultViewModel : ViewModelBase
     /// <summary>Must be ticked before a vault can be created (requirement: user accepts irrecoverability).</summary>
     public bool AcknowledgedIrrecoverable { get => _acknowledged; set => Set(ref _acknowledged, value); }
 
+    /// <summary>Live strength feedback while the master password is typed.</summary>
+    public StrengthViewModel SetupStrength { get; } = new();
+
+    public void UpdateSetupStrength(string password) => SetupStrength.Update(password);
+
     // ----- List -----
 
     public ObservableCollection<VaultEntry> Entries { get; } = new();
@@ -146,9 +152,10 @@ public sealed class VaultViewModel : ViewModelBase
             ErrorMessage = "The two passwords do not match.";
             return;
         }
-        if (password.Length < VaultService.MinMasterPasswordLength)
+        var strength = PasswordStrength.Evaluate(password);
+        if (!strength.IsAcceptable)
         {
-            ErrorMessage = $"The master password must be at least {VaultService.MinMasterPasswordLength} characters.";
+            ErrorMessage = "That password is too easy to guess. " + strength.Message;
             return;
         }
 
@@ -233,6 +240,7 @@ public sealed class VaultViewModel : ViewModelBase
         ErrorMessage = "";
         StatusMessage = "";
         AcknowledgedIrrecoverable = false;
+        SetupStrength.Reset();
 
         _all = _vault.List().ToList();
         ClearForm();

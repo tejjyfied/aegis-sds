@@ -1,5 +1,6 @@
 using System.IO;
 using AegisSDS.Core.Files;
+using AegisSDS.Core.Security;
 
 namespace AegisSDS.App.ViewModels;
 
@@ -30,6 +31,17 @@ public sealed class FilesViewModel : ViewModelBase
             ? $"Will be decrypted to: {Path.GetFileName(FileEncryptionService.SuggestDecryptedPath(_filePath))}"
             : $"Will be encrypted to: {Path.GetFileName(FileEncryptionService.SuggestEncryptedPath(_filePath))}. Your original file is kept.";
 
+    /// <summary>Live strength feedback while the encryption password is typed.</summary>
+    public StrengthViewModel Strength { get; } = new();
+
+    public void UpdateStrength(string password)
+    {
+        if (IsEncryptMode)
+            Strength.Update(password, new[] { Path.GetFileNameWithoutExtension(_filePath) });
+        else
+            Strength.Reset();
+    }
+
     // ----- Messages -----
 
     public bool IsBusy
@@ -50,6 +62,7 @@ public sealed class FilesViewModel : ViewModelBase
     {
         ErrorMessage = "";
         ClearResult();
+        Strength.Reset();
 
         if (!File.Exists(path))
         {
@@ -58,13 +71,7 @@ public sealed class FilesViewModel : ViewModelBase
         }
 
         _filePath = path;
-        Raise(nameof(FilePath));
-        Raise(nameof(FileName));
-        Raise(nameof(HasFile));
-        Raise(nameof(IsDecryptMode));
-        Raise(nameof(IsEncryptMode));
-        Raise(nameof(ActionText));
-        Raise(nameof(PlanText));
+        RaiseFileChanged();
     }
 
     public void ClearFile()
@@ -72,13 +79,8 @@ public sealed class FilesViewModel : ViewModelBase
         _filePath = "";
         ErrorMessage = "";
         ClearResult();
-        Raise(nameof(FilePath));
-        Raise(nameof(FileName));
-        Raise(nameof(HasFile));
-        Raise(nameof(IsDecryptMode));
-        Raise(nameof(IsEncryptMode));
-        Raise(nameof(ActionText));
-        Raise(nameof(PlanText));
+        Strength.Reset();
+        RaiseFileChanged();
     }
 
     /// <summary>Runs the encrypt or decrypt that matches the chosen file. Returns true on success.</summary>
@@ -101,9 +103,10 @@ public sealed class FilesViewModel : ViewModelBase
 
         if (encrypt)
         {
-            if (password.Length < FileEncryptionService.MinPasswordLength)
+            var strength = PasswordStrength.Evaluate(password, new[] { Path.GetFileNameWithoutExtension(source) });
+            if (!strength.IsAcceptable)
             {
-                ErrorMessage = $"The password must be at least {FileEncryptionService.MinPasswordLength} characters.";
+                ErrorMessage = "That password is too easy to guess. " + strength.Message;
                 return false;
             }
             if (password != confirm)
@@ -157,6 +160,17 @@ public sealed class FilesViewModel : ViewModelBase
             IsBusy = false;
         }
         return false;
+    }
+
+    private void RaiseFileChanged()
+    {
+        Raise(nameof(FilePath));
+        Raise(nameof(FileName));
+        Raise(nameof(HasFile));
+        Raise(nameof(IsDecryptMode));
+        Raise(nameof(IsEncryptMode));
+        Raise(nameof(ActionText));
+        Raise(nameof(PlanText));
     }
 
     private void ClearResult()

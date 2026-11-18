@@ -7,7 +7,7 @@ namespace AegisSDS.Tests;
 
 public sealed class FileEncryptionServiceTests : IDisposable
 {
-    private const string Password = "a-long-enough-password";
+    private const string Password = "m4$Tz9!kQp2#Vx";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "aegis-file-tests", Guid.NewGuid().ToString("N"));
     private readonly FileEncryptionService _svc = new(1_000); // low iterations keeps tests fast
 

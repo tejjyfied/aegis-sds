@@ -26,6 +26,12 @@ dotnet publish src/AegisSDS.App -c Release -r win-x64 --self-contained ^
   -p:EnableCompressionInSingleFile=true -o publish
 ```
 
+## Password rules
+
+There is no fixed minimum length. `PasswordStrength` estimates how hard a password is to guess (common passwords,
+keyboard runs, sequences, repeats, years, look-alike swaps and words from the file name all count against it)
+and a password is accepted at about 50 bits. A long phrase of unrelated words passes, `Password123!` does not.
+
 ## Status
 
 - [x] Solution skeleton, theme, sidebar shell

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AegisSDS.Core.Crypto;
+using AegisSDS.Core.Security;
 using Microsoft.Data.Sqlite;
 
 namespace AegisSDS.Core.Vault;
@@ -18,8 +19,6 @@ namespace AegisSDS.Core.Vault;
 /// </summary>
 public sealed class VaultService : IDisposable
 {
-    public const int MinMasterPasswordLength = 12;
-
     private static readonly byte[] VerifierPlain = "AEGIS-SDS-VAULT-OK"u8.ToArray();
     private static readonly byte[] VerifierAad = "verifier"u8.ToArray();
 
@@ -64,8 +63,9 @@ public sealed class VaultService : IDisposable
     /// <summary>Creates a new vault protected by <paramref name="masterPassword"/> and leaves it unlocked.</summary>
     public void Create(string masterPassword)
     {
-        if (string.IsNullOrEmpty(masterPassword) || masterPassword.Length < MinMasterPasswordLength)
-            throw new ArgumentException($"The master password must be at least {MinMasterPasswordLength} characters.", nameof(masterPassword));
+        var strength = PasswordStrength.Evaluate(masterPassword);
+        if (!strength.IsAcceptable)
+            throw new ArgumentException("That master password is too easy to guess. " + strength.Message, nameof(masterPassword));
         if (Exists())
             throw new InvalidOperationException("A vault already exists.");
 

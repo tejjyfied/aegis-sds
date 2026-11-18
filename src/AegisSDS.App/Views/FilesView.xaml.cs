@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using AegisSDS.App.ViewModels;
 using Microsoft.Win32;
 
@@ -64,19 +63,21 @@ public partial class FilesView : UserControl
             Vm.SetFile(files[0]);
     }
 
-    // ----- Running -----
+    // ----- Password and running -----
 
-    private async void RunButton_Click(object sender, RoutedEventArgs e)
+    private void FilePassword_PasswordChanged(object? sender, EventArgs e)
+        => Vm?.UpdateStrength(FilePassword.Password);
+
+    private async void FilePassword_EnterPressed(object? sender, EventArgs e) => await RunAsync();
+
+    private async void RunButton_Click(object sender, RoutedEventArgs e) => await RunAsync();
+
+    private async Task RunAsync()
     {
         if (Vm is null) return;
 
         bool ok = await Vm.RunAsync(FilePassword.Password, FileConfirm.Password, ConfirmOverwrite);
         if (ok) ClearPasswords();
-    }
-
-    private void FilePassword_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) RunButton_Click(sender, e);
     }
 
     private static bool ConfirmOverwrite(string path)

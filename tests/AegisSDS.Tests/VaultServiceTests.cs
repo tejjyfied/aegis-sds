@@ -8,7 +8,7 @@ namespace AegisSDS.Tests;
 
 public sealed class VaultServiceTests : IDisposable
 {
-    private const string Master = "correct-horse-battery";
+    private const string Master = "t9#Rk2!vQm7Lx";
     private readonly string _path = Path.Combine(Path.GetTempPath(), "aegis-tests", Guid.NewGuid() + ".db");
 
     // 1,000 iterations keeps the suite fast.
@@ -29,12 +29,26 @@ public sealed class VaultServiceTests : IDisposable
         Assert.True(v.IsUnlocked);
     }
 
-    [Fact]
-    public void Create_ShortPassword_Rejected()
+    [Theory]
+    [InlineData("short")]
+    [InlineData("password123")]
+    [InlineData("Password123!")]
+    [InlineData("qwertyuiop12")]
+    [InlineData("aaaaaaaaaaaaaaaa")]
+    [InlineData("12345678901234")]
+    public void Create_WeakPassword_Rejected(string weak)
     {
         using var v = NewVault();
-        Assert.Throws<ArgumentException>(() => v.Create("short-11-ch"));
+        Assert.Throws<ArgumentException>(() => v.Create(weak));
         Assert.False(v.Exists());
+    }
+
+    [Fact]
+    public void Create_LongPassphraseOfWords_Accepted()
+    {
+        using var v = NewVault();
+        v.Create("correct horse battery staple");
+        Assert.True(v.IsUnlocked);
     }
 
     [Fact]

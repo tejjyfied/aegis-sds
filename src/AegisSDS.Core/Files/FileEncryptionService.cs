@@ -1,4 +1,5 @@
 using AegisSDS.Core.Crypto;
+using AegisSDS.Core.Security;
 
 namespace AegisSDS.Core.Files;
 
@@ -13,7 +14,6 @@ namespace AegisSDS.Core.Files;
 public sealed class FileEncryptionService
 {
     public const string Extension = ".aegis";
-    public const int MinPasswordLength = 12;
 
     private readonly int _iterations;
 
@@ -33,8 +33,10 @@ public sealed class FileEncryptionService
     /// <exception cref="IOException">Destination exists and <paramref name="overwrite"/> is false.</exception>
     public void Encrypt(string sourcePath, string destinationPath, string password, bool overwrite = false)
     {
-        if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
-            throw new ArgumentException($"The password must be at least {MinPasswordLength} characters.", nameof(password));
+        // The file name is passed in so a password built from it is treated as easy to guess.
+        var strength = PasswordStrength.Evaluate(password, new[] { Path.GetFileNameWithoutExtension(sourcePath) });
+        if (!strength.IsAcceptable)
+            throw new ArgumentException("That password is too easy to guess. " + strength.Message, nameof(password));
 
         Process(sourcePath, destinationPath, overwrite,
             (input, output) => CryptoEngine.EncryptFile(input, output, password, _iterations));
