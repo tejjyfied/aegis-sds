@@ -31,6 +31,6 @@ dotnet publish src/AegisSDS.App -c Release -r win-x64 --self-contained ^
 - [x] Solution skeleton, theme, sidebar shell
 - [x] Crypto engine (PBKDF2-HMAC-SHA256, AES-256-GCM, AES-256 + HMAC-SHA256 file container) with unit tests
 - [x] Credential Vault (SQLite + AES-256-GCM, setup with irrecoverability acknowledgement, unlock, add/edit/delete, search, password generator, clipboard auto-clear, 5-minute auto-lock)
-- [ ] File Encryption
+- [x] File Encryption (drag and drop or choose a file, mode picked from the file type, .aegis container, original kept, temp-file-then-move so failures leave nothing behind)
 - [ ] Vulnerability Scanner
 - [ ] Security Dashboard

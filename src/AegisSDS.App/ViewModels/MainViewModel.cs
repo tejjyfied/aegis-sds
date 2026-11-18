@@ -8,12 +8,12 @@ public sealed class MainViewModel : ViewModelBase
     public MainViewModel()
     {
         Vault = new VaultViewModel();
+        Files = new FilesViewModel();
 
         _pages = new Dictionary<string, ViewModelBase>
         {
             ["vault"] = Vault,
-            ["files"] = new ModuleViewModel("File Encryption",
-                "Encrypt and decrypt files with AES-256 and HMAC-SHA256 integrity checking."),
+            ["files"] = Files,
             ["scanner"] = new ModuleViewModel("Vulnerability Scanner",
                 "Read-only checks of this PC's security settings."),
             ["dashboard"] = new ModuleViewModel("Security Dashboard",
@@ -29,6 +29,7 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     public VaultViewModel Vault { get; }
+    public FilesViewModel Files { get; }
 
     public ViewModelBase Current
     {

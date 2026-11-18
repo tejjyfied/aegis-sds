@@ -18,6 +18,10 @@
             <views:VaultView/>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type vm:FilesViewModel}">
+            <views:FilesView/>
+        </DataTemplate>
+
         <!-- Placeholder page for modules not built yet -->
         <DataTemplate DataType="{x:Type vm:ModuleViewModel}">
             <StackPanel>
