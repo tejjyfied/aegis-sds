@@ -1,0 +1,68 @@
+using AegisSDS.Core.Scanning;
+
+namespace AegisSDS.Core.Dashboard;
+
+/// <summary>One thing to fix, with how many score points fixing it would earn.</summary>
+public sealed record RecommendedAction(
+    string Title,
+    string Category,
+    FindingStatus Status,
+    string Detail,
+    string Recommendation,
+    int PointsGain);
+
+/// <summary>The overall picture the Security Dashboard shows.</summary>
+public sealed record SecurityPosture(
+    int? Score,
+    SecurityRating? Rating,
+    IReadOnlyList<ScanFinding> Findings,
+    IReadOnlyList<RecommendedAction> Actions)
+{
+    /// <summary>
+    /// Pulls the latest scan and the state of the Credential Vault into one score and one ordered to-do list.
+    /// With no scan yet there is no score, because a number built from a single item would mislead.
+    /// </summary>
+    public static SecurityPosture Build(ScanResult? scan, bool vaultCreated)
+    {
+        var findings = new List<ScanFinding>();
+        if (scan is not null) findings.AddRange(scan.Findings);
+        findings.Add(VaultFinding(vaultCreated));
+
+        // No scan, or a scan where nothing could be read, means no score: the vault alone would give a false 100.
+        int? score = scan?.Score is null ? null : SecurityScoring.Calculate(findings);
+
+        var actions = new List<(RecommendedAction Action, int Order)>();
+        for (int i = 0; i < findings.Count; i++)
+        {
+            var f = findings[i];
+            if (f.Status is not (FindingStatus.Warn or FindingStatus.Fail)) continue;
+
+            int gain = 0;
+            if (score is int current)
+            {
+                // What the score would be if this one item were fixed.
+                var fixedList = findings.Select(x => ReferenceEquals(x, f) ? x with { Status = FindingStatus.Pass } : x);
+                gain = Math.Max(0, (SecurityScoring.Calculate(fixedList) ?? current) - current);
+            }
+
+            actions.Add((new RecommendedAction(f.Title, f.Category, f.Status, f.Detail,
+                f.Recommendation ?? "", gain), i));
+        }
+
+        var ordered = actions
+            .OrderByDescending(a => a.Action.PointsGain)
+            .ThenBy(a => a.Action.Status == FindingStatus.Fail ? 0 : 1)
+            .ThenBy(a => a.Order)
+            .Select(a => a.Action)
+            .ToList();
+
+        return new SecurityPosture(score, SecurityScoring.RatingFor(score), findings, ordered);
+    }
+
+    private static ScanFinding VaultFinding(bool vaultCreated) => vaultCreated
+        ? new ScanFinding("vault", "Passwords", "Password vault", 2, FindingStatus.Pass,
+            "Your logins are kept in an encrypted vault on this PC.", null)
+        : new ScanFinding("vault", "Passwords", "Password vault", 2, FindingStatus.Warn,
+            "No password vault has been created yet, so passwords may be kept in browsers, notes or spreadsheets.",
+            "Open Credential Vault and create one, then move your important logins into it.");
+}

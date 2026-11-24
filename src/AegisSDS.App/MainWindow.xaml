@@ -22,6 +22,14 @@
             <views:FilesView/>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type vm:ScannerViewModel}">
+            <views:ScannerView/>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:DashboardViewModel}">
+            <views:DashboardView/>
+        </DataTemplate>
+
         <!-- Placeholder page for modules not built yet -->
         <DataTemplate DataType="{x:Type vm:ModuleViewModel}">
             <StackPanel>

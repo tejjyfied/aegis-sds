@@ -9,15 +9,15 @@ public sealed class MainViewModel : ViewModelBase
     {
         Vault = new VaultViewModel();
         Files = new FilesViewModel();
+        Scanner = new ScannerViewModel();
+        Dashboard = new DashboardViewModel(Scanner, Vault);
 
         _pages = new Dictionary<string, ViewModelBase>
         {
             ["vault"] = Vault,
             ["files"] = Files,
-            ["scanner"] = new ModuleViewModel("Vulnerability Scanner",
-                "Read-only checks of this PC's security settings."),
-            ["dashboard"] = new ModuleViewModel("Security Dashboard",
-                "Your overall security score with plain-language steps to improve it."),
+            ["scanner"] = Scanner,
+            ["dashboard"] = Dashboard,
         };
 
         _current = Vault;
@@ -30,6 +30,8 @@ public sealed class MainViewModel : ViewModelBase
 
     public VaultViewModel Vault { get; }
     public FilesViewModel Files { get; }
+    public ScannerViewModel Scanner { get; }
+    public DashboardViewModel Dashboard { get; }
 
     public ViewModelBase Current
     {
