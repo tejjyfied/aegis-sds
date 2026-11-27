@@ -28,35 +28,29 @@ public sealed class ActionViewModel
 }
 
 /// <summary>
-/// The Security Dashboard: one score and one to-do list built from the latest scan and the state of the vault.
-/// It does not scan by itself on start-up. The person chooses when to run one.
+/// The Security Dashboard: it checks this PC's security settings, then shows one score, a "fix these first"
+/// list and every check. It does not scan by itself on start-up. The person chooses when to run one.
 /// </summary>
 public sealed class DashboardViewModel : ViewModelBase
 {
     private const int TopActionCount = 5;
 
-    private readonly ScannerViewModel _scanner;
+    private readonly VulnerabilityScanner _scanner = new(new WindowsProbe());
     private readonly VaultViewModel _vault;
-    private SecurityPosture _posture;
 
-    public DashboardViewModel(ScannerViewModel scanner, VaultViewModel vault)
+    private ScanResult? _scan;
+    private SecurityPosture _posture;
+    private bool _scanning;
+    private double _progressFraction;
+    private string _progressText = "";
+    private string _errorMessage = "";
+
+    public DashboardViewModel(VaultViewModel vault)
     {
-        _scanner = scanner;
         _vault = vault;
         _posture = Build();
+        ScanCommand = new RelayCommand(async _ => await ScanAsync());
 
-        _scanner.ScanCompleted += (_, _) => Refresh();
-        _scanner.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(ScannerViewModel.IsScanning))
-            {
-                Raise(nameof(IsScanning));
-                Raise(nameof(IsNotScanning));
-                Raise(nameof(RunLabel));
-            }
-            else if (e.PropertyName is nameof(ScannerViewModel.ProgressFraction)) Raise(nameof(ProgressFraction));
-            else if (e.PropertyName is nameof(ScannerViewModel.ProgressText)) Raise(nameof(ProgressText));
-        };
         _vault.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(VaultViewModel.State)) Refresh();
@@ -64,15 +58,59 @@ public sealed class DashboardViewModel : ViewModelBase
         _vault.Entries.CollectionChanged += (_, _) => Raise(nameof(VaultStatus));
     }
 
-    public RelayCommand ScanCommand => _scanner.ScanCommand;
+    public RelayCommand ScanCommand { get; }
+
+    /// <summary>The latest system scan, or null before the first one.</summary>
+    public ScanResult? LatestResult => _scan;
 
     // ----- Scanning -----
 
-    public bool IsScanning => _scanner.IsScanning;
-    public bool IsNotScanning => _scanner.IsNotScanning;
-    public double ProgressFraction => _scanner.ProgressFraction;
-    public string ProgressText => _scanner.ProgressText;
+    public bool IsScanning
+    {
+        get => _scanning;
+        private set
+        {
+            if (!Set(ref _scanning, value)) return;
+            Raise(nameof(IsNotScanning));
+            Raise(nameof(RunLabel));
+        }
+    }
+    public bool IsNotScanning => !_scanning;
+
+    public double ProgressFraction { get => _progressFraction; private set => Set(ref _progressFraction, value); }
+    public string ProgressText { get => _progressText; private set => Set(ref _progressText, value); }
+    public string ErrorMessage { get => _errorMessage; private set => Set(ref _errorMessage, value); }
     public string RunLabel => IsScanning ? "Scanning..." : HasScore ? "Scan again" : "Run scan";
+
+    public async Task ScanAsync()
+    {
+        if (IsScanning) return;
+
+        ErrorMessage = "";
+        ProgressFraction = 0;
+        ProgressText = "Starting...";
+        IsScanning = true;
+
+        var progress = new Progress<ScanProgress>(p =>
+        {
+            ProgressFraction = p.Total == 0 ? 0 : (double)p.Completed / p.Total;
+            ProgressText = p.Completed >= p.Total ? "Finishing..." : "Checking: " + p.CurrentTitle;
+        });
+
+        try
+        {
+            _scan = await _scanner.ScanAsync(progress);
+            Refresh();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "The scan could not finish: " + ex.Message;
+        }
+        finally
+        {
+            IsScanning = false;
+        }
+    }
 
     // ----- The score -----
 
@@ -87,8 +125,31 @@ public sealed class DashboardViewModel : ViewModelBase
         SecurityRating.Good => "This PC is in good shape. Keep updates on and scan again now and then.",
         SecurityRating.NeedsAttention => "A few things need fixing. Start with the list below, top first.",
         SecurityRating.AtRisk => "This PC has serious gaps. Work down the list below, top first.",
-        _ => "Run a scan to get your score and a list of what to fix first.",
+        _ => "Run a scan to check this PC's security settings and get a list of what to fix first.",
     };
+
+    public string Summary
+    {
+        get
+        {
+            if (!HasScore) return "";
+            int Count(FindingStatus s) => _posture.Findings.Count(f => f.Status == s);
+            int pass = Count(FindingStatus.Pass), warn = Count(FindingStatus.Warn);
+            int fail = Count(FindingStatus.Fail), unknown = Count(FindingStatus.Unknown);
+
+            var parts = new List<string> { $"{pass} passed" };
+            if (warn > 0) parts.Add(warn == 1 ? "1 warning" : $"{warn} warnings");
+            if (fail > 0) parts.Add(fail == 1 ? "1 problem" : $"{fail} problems");
+            if (unknown > 0) parts.Add($"{unknown} not checked");
+            return string.Join("  ·  ", parts);
+        }
+    }
+
+    public string ScannedAtText => _scan is null
+        ? ""
+        : $"Scanned at {_scan.StartedAt:HH:mm} on {_scan.StartedAt:d MMM yyyy} (took {_scan.Duration.TotalSeconds:0.0} seconds)";
+
+    public bool HasUnchecked => HasScore && _posture.Findings.Any(f => f.Status == FindingStatus.Unknown);
 
     // ----- What to fix -----
 
@@ -104,12 +165,32 @@ public sealed class DashboardViewModel : ViewModelBase
         get
         {
             int more = _posture.Actions.Count - TopActionCount;
-            return more <= 0 ? "" : $"{more} more {(more == 1 ? "item" : "items")} in the Vulnerability Scanner.";
+            return more <= 0 ? "" : $"{more} more {(more == 1 ? "item" : "items")} in the full list below.";
         }
     }
 
     /// <summary>Shown before any scan, when the only suggestion possible is the vault.</summary>
     public bool ShowVaultHintOnly => NoScoreYet && _posture.Actions.Count > 0;
+
+    // ----- Every check, grouped -----
+
+    /// <summary>Every check grouped by category, problems first in each group. Empty until the first scan.</summary>
+    public IReadOnlyList<FindingGroupViewModel> Groups => !HasScore
+        ? Array.Empty<FindingGroupViewModel>()
+        : _posture.Findings
+            .GroupBy(f => f.Category)
+            .Select(g => new FindingGroupViewModel(
+                g.Key,
+                g.OrderBy(f => Severity(f.Status)).Select(f => new FindingViewModel(f)).ToList()))
+            .ToList();
+
+    private static int Severity(FindingStatus status) => status switch
+    {
+        FindingStatus.Fail => 0,
+        FindingStatus.Warn => 1,
+        FindingStatus.Unknown => 2,
+        _ => 3,
+    };
 
     // ----- Modules -----
 
@@ -122,24 +203,26 @@ public sealed class DashboardViewModel : ViewModelBase
 
     public string FilesStatus => "Ready. Choose any file to lock or open it.";
 
-    public string ScannerStatus => _scanner.LatestResult is { } r
-        ? $"Last scan at {r.StartedAt:HH:mm} on {r.StartedAt:d MMM yyyy}"
-        : "No scan yet";
+    public string ScannerStatus => "Ready. Check any file for malware.";
 
     // ----- Refresh -----
 
     private SecurityPosture Build() =>
-        SecurityPosture.Build(_scanner.LatestResult, vaultCreated: _vault.State != VaultState.Setup);
+        SecurityPosture.Build(_scan, vaultCreated: _vault.State != VaultState.Setup);
 
     private void Refresh()
     {
         _posture = Build();
+        Raise(nameof(LatestResult));
         Raise(nameof(HasScore));
         Raise(nameof(NoScoreYet));
         Raise(nameof(ScoreText));
         Raise(nameof(RatingText));
         Raise(nameof(RatingColor));
         Raise(nameof(Headline));
+        Raise(nameof(Summary));
+        Raise(nameof(ScannedAtText));
+        Raise(nameof(HasUnchecked));
         Raise(nameof(RunLabel));
         Raise(nameof(TopActions));
         Raise(nameof(HasActions));
@@ -147,7 +230,7 @@ public sealed class DashboardViewModel : ViewModelBase
         Raise(nameof(HasMoreActions));
         Raise(nameof(MoreText));
         Raise(nameof(ShowVaultHintOnly));
+        Raise(nameof(Groups));
         Raise(nameof(VaultStatus));
-        Raise(nameof(ScannerStatus));
     }
 }

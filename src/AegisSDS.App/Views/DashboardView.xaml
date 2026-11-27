@@ -9,7 +9,7 @@
         <StackPanel>
             <TextBlock Text="Security Dashboard" Style="{StaticResource TitleText}"/>
             <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,24"
-                       Text="Your overall score and what to fix first, in plain language."/>
+                       Text="Checks this PC's security settings and shows what to fix first. It only reads settings. Nothing is changed and nothing leaves this computer."/>
 
             <!-- Score -->
             <Border Style="{StaticResource Card}">
@@ -25,6 +25,7 @@
                             <TextBlock Text="{Binding RatingText}" Foreground="{Binding RatingColor}"
                                        FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="{Binding Headline}" Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding Summary}" Style="{StaticResource StatusText}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </DockPanel>
 
@@ -34,8 +35,17 @@
                                  Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}"/>
                     <TextBlock Text="{Binding ProgressText}" Style="{StaticResource StatusText}" Margin="0,8,0,0"
                                Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}"/>
+
+                    <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}"/>
+
+                    <TextBlock Text="{Binding ScannedAtText}" Style="{StaticResource StatusText}" FontSize="12"/>
                 </StackPanel>
             </Border>
+
+            <!-- Note about checks that could not be read -->
+            <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="4,12,0,0"
+                       Visibility="{Binding HasUnchecked, Converter={StaticResource BoolToVis}}"
+                       Text="Some checks could not be read, usually because Windows only shows them to administrators. They are left out of the score, not counted against you."/>
 
             <!-- What to fix first -->
             <TextBlock Text="Fix these first" Style="{StaticResource FieldLabel}" Margin="4,24,0,8"
@@ -97,6 +107,57 @@
                 <TextBlock Style="{StaticResource MutedText}"
                            Text="You have not created a password vault yet. Open Credential Vault to set one up. Run a scan for the full list."/>
             </Border>
+
+            <!-- All checks, grouped -->
+            <TextBlock Text="All checks" Style="{StaticResource FieldLabel}" Margin="4,24,0,0"
+                       Visibility="{Binding HasScore, Converter={StaticResource BoolToVis}}"/>
+            <ItemsControl ItemsSource="{Binding Groups}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="{Binding Category}" Style="{StaticResource FieldLabel}" Margin="4,0,0,8"/>
+                            <Border Style="{StaticResource Card}" Padding="20,6">
+                                <ItemsControl ItemsSource="{Binding Items}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,14">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="32"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <TextBlock Grid.Column="0" Text="{Binding Glyph}" Foreground="{Binding Color}"
+                                                               FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Top"
+                                                               Margin="0,2,0,0"/>
+
+                                                    <StackPanel Grid.Column="1">
+                                                        <DockPanel LastChildFill="False">
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding StatusLabel}"
+                                                                       Foreground="{Binding Color}" FontSize="12" FontWeight="SemiBold"
+                                                                       VerticalAlignment="Center"/>
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Title}"
+                                                                       Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold"/>
+                                                        </DockPanel>
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
+                                                                   FontSize="13" Margin="0,4,0,0"/>
+                                                        <TextBlock Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap"
+                                                                   Margin="0,8,0,0"
+                                                                   Visibility="{Binding HasRecommendation, Converter={StaticResource BoolToVis}}">
+                                                            <Run FontWeight="SemiBold" Text="What to do: "/>
+                                                            <Run Text="{Binding Recommendation, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
             <!-- Modules -->
             <TextBlock Text="Your modules" Style="{StaticResource FieldLabel}" Margin="4,24,0,8"/>

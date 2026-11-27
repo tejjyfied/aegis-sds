@@ -10,7 +10,7 @@ public sealed class MainViewModel : ViewModelBase
         Vault = new VaultViewModel();
         Files = new FilesViewModel();
         Scanner = new ScannerViewModel();
-        Dashboard = new DashboardViewModel(Scanner, Vault);
+        Dashboard = new DashboardViewModel(Vault);
 
         _pages = new Dictionary<string, ViewModelBase>
         {

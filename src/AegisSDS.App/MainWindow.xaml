@@ -72,7 +72,7 @@
                                  Command="{Binding NavigateCommand}" CommandParameter="dashboard"/>
                 </StackPanel>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="Offline. Nothing leaves this PC."
+                <TextBlock DockPanel.Dock="Bottom" Text="Works offline. Only the optional file check uses the internet."
                            Style="{StaticResource MutedText}" FontSize="12" Margin="8,0,0,4"/>
             </DockPanel>
         </Border>
