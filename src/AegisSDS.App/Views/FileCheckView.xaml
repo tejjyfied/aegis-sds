@@ -160,6 +160,8 @@
             <DockPanel Margin="4,20,0,0" LastChildFill="True">
                 <Button DockPanel.Dock="Right" Content="Remove key" Style="{StaticResource SecondaryButton}"
                         Click="RemoveKey_Click" IsEnabled="{Binding IsNotBusy}"/>
+                <Button DockPanel.Dock="Right" Content="Key settings" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,0" Click="OpenSettings_Click"/>
                 <TextBlock Style="{StaticResource MutedText}" FontSize="12" VerticalAlignment="Center"
                            Text="Your VirusTotal key is saved on this PC, encrypted for your Windows account."/>
             </DockPanel>

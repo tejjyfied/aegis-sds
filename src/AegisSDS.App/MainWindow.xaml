@@ -13,7 +13,6 @@
     </Window.DataContext>
 
     <Window.Resources>
-        <!-- Real module pages -->
         <DataTemplate DataType="{x:Type vm:VaultViewModel}">
             <views:VaultView/>
         </DataTemplate>
@@ -30,15 +29,12 @@
             <views:DashboardView/>
         </DataTemplate>
 
-        <!-- Placeholder page for modules not built yet -->
-        <DataTemplate DataType="{x:Type vm:ModuleViewModel}">
-            <StackPanel>
-                <TextBlock Text="{Binding Title}" Style="{StaticResource TitleText}"/>
-                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}" Margin="0,6,0,24"/>
-                <Border Style="{StaticResource Card}">
-                    <TextBlock Text="This module is not built yet." Style="{StaticResource MutedText}"/>
-                </Border>
-            </StackPanel>
+        <DataTemplate DataType="{x:Type vm:ActivityLogViewModel}">
+            <views:ActivityLogView/>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
+            <views:SettingsView/>
         </DataTemplate>
     </Window.Resources>
 
@@ -58,28 +54,65 @@
                     <TextBlock Text="Secure Desktop Suite" Style="{StaticResource MutedText}"
                                FontSize="12" Margin="8,2,0,28"/>
 
-                    <RadioButton Style="{StaticResource NavButton}" GroupName="nav" IsChecked="True"
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="nav"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=vault}"
                                  Tag="&#xE72E;" Content="Credential Vault"
                                  Command="{Binding NavigateCommand}" CommandParameter="vault"/>
                     <RadioButton Style="{StaticResource NavButton}" GroupName="nav"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=files}"
                                  Tag="&#xE838;" Content="File Encryption"
                                  Command="{Binding NavigateCommand}" CommandParameter="files"/>
                     <RadioButton Style="{StaticResource NavButton}" GroupName="nav"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=scanner}"
                                  Tag="&#xE721;" Content="Vulnerability Scanner"
                                  Command="{Binding NavigateCommand}" CommandParameter="scanner"/>
                     <RadioButton Style="{StaticResource NavButton}" GroupName="nav"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=dashboard}"
                                  Tag="&#xE80F;" Content="Security Dashboard"
                                  Command="{Binding NavigateCommand}" CommandParameter="dashboard"/>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="nav"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=activity}"
+                                 Tag="&#xE81C;" Content="Activity Log"
+                                 Command="{Binding NavigateCommand}" CommandParameter="activity"/>
                 </StackPanel>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="Works offline. Only the optional file check uses the internet."
-                           Style="{StaticResource MutedText}" FontSize="12" Margin="8,0,0,4"/>
+                <!-- Pinned to the bottom -->
+                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource MutedText}" FontSize="12" Margin="8,12,0,4"
+                           Text="Works offline. Only the optional VirusTotal file check uses the internet."/>
+                <RadioButton DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" GroupName="nav"
+                             IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter=settings}"
+                             Tag="&#xE713;" Content="Settings"
+                             Command="{Binding NavigateCommand}" CommandParameter="settings"/>
             </DockPanel>
         </Border>
 
         <!-- Content -->
-        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="40,36">
-            <ContentControl Content="{Binding Current}"/>
+        <ScrollViewer x:Name="ContentScroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="40,36">
+            <ContentControl Content="{Binding Current}" Focusable="False"/>
         </ScrollViewer>
+
+        <!-- First run: a short welcome with two plain choices -->
+        <Grid Grid.ColumnSpan="2" Background="#B3000000"
+              Visibility="{Binding ShowWelcome, Converter={StaticResource BoolToVis}}">
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="560"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Padding="32">
+                    <StackPanel>
+                        <TextBlock Text="Welcome to Aegis SDS" Style="{StaticResource TitleText}"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0"
+                                   Text="Aegis SDS keeps your passwords and files safe on this PC and checks its security settings. Everything stays on this computer."/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,24"
+                                   Text="The recommended settings suit most shops. You can change them any time under Settings."/>
+                        <Button x:Name="WelcomeRecommended" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch"
+                                Content="Use the recommended settings (best for most people)"
+                                Command="{Binding UseRecommendedCommand}"/>
+                        <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch" Margin="0,10,0,0"
+                                Content="Let me choose" Command="{Binding LetMeChooseCommand}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

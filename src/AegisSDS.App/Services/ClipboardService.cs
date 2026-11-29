@@ -1,19 +1,23 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 
 namespace AegisSDS.App.Services;
 
-/// <summary>Copies text to the clipboard and clears it again after a delay, if it is still ours.</summary>
+/// <summary>
+/// Copies text to the clipboard and clears it again after a delay, if it is still ours.
+/// The copy is marked so Windows does not keep it in clipboard history (Windows key + V) or sync it to other devices.
+/// </summary>
 public sealed class ClipboardService
 {
-    public const int ClearAfterSeconds = 30;
-
     private readonly DispatcherTimer _timer = new();
+    private readonly Func<int> _clearAfterSeconds;
     private string? _copied;
 
-    public ClipboardService()
+    public ClipboardService(Func<int> clearAfterSeconds)
     {
+        _clearAfterSeconds = clearAfterSeconds;
         _timer.Tick += (_, _) =>
         {
             _timer.Stop();
@@ -21,11 +25,20 @@ public sealed class ClipboardService
         };
     }
 
+    /// <summary>The current setting, in seconds.</summary>
+    public int ClearAfterSeconds => Math.Max(1, _clearAfterSeconds());
+
     public bool CopyWithAutoClear(string text)
     {
         try
         {
-            Clipboard.SetText(text);
+            var data = new DataObject();
+            data.SetText(text);
+            // Documented Windows clipboard formats: a DWORD of 0 tells Windows not to keep this in history or the cloud.
+            data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[] { 1, 0, 0, 0 }));
+            data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[] { 0, 0, 0, 0 }));
+            data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[] { 0, 0, 0, 0 }));
+            Clipboard.SetDataObject(data, copy: true);
         }
         catch (ExternalException)
         {

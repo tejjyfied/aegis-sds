@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using AegisSDS.App.Services;
 using AegisSDS.App.ViewModels;
 using Microsoft.Win32;
 
@@ -34,13 +35,11 @@ public partial class FileCheckView : UserControl
     private void RemoveKey_Click(object sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
-        var answer = MessageBox.Show(
-            "Remove your VirusTotal key from this PC? You can add it again later.",
-            "Remove key",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes) Vm.RemoveKey();
+        if (Dialogs.Ask("Remove your VirusTotal key from this PC? You can add it again later.", "Remove key"))
+            Vm.RemoveKey();
     }
+
+    private void OpenSettings_Click(object sender, RoutedEventArgs e) => Vm?.OpenSettings?.Invoke();
 
     // ----- Choosing a file -----
 

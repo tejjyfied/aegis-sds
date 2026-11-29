@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using AegisSDS.App.Services;
 using AegisSDS.App.ViewModels;
 using Microsoft.Win32;
 
@@ -82,12 +83,8 @@ public partial class FilesView : UserControl
 
     private static bool ConfirmOverwrite(string path)
     {
-        var answer = MessageBox.Show(
-            $"\"{Path.GetFileName(path)}\" already exists. Replace it?",
-            "File already exists",
-            MessageBoxButton.YesNo,
+        return Dialogs.Ask($"\"{Path.GetFileName(path)}\" already exists. Replace it?", "File already exists",
             MessageBoxImage.Warning);
-        return answer == MessageBoxResult.Yes;
     }
 
     private void ClearButton_Click(object sender, RoutedEventArgs e)

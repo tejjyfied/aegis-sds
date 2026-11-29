@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using AegisSDS.App.Services;
 using AegisSDS.App.ViewModels;
 
 namespace AegisSDS.App.Views;
@@ -100,11 +101,7 @@ public partial class VaultView : UserControl
     private void DeleteButton_Click(object sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
-        var answer = MessageBox.Show(
-            $"Delete \"{Vm.EditTitle}\" permanently?",
-            "Delete entry",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-        if (answer == MessageBoxResult.Yes) Vm.DeleteSelected();
+        if (Dialogs.Ask($"Delete \"{Vm.EditTitle}\" permanently?", "Delete entry", MessageBoxImage.Warning))
+            Vm.DeleteSelected();
     }
 }

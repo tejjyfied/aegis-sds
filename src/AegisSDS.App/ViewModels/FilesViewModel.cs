@@ -1,18 +1,26 @@
 using System.IO;
+using AegisSDS.App.Services;
+using AegisSDS.Core.Activity;
 using AegisSDS.Core.Files;
 using AegisSDS.Core.Security;
+using AegisSDS.Core.Settings;
 
 namespace AegisSDS.App.ViewModels;
 
 public sealed class FilesViewModel : ViewModelBase
 {
-    private readonly FileEncryptionService _service = new();
+    private readonly AppServices _app;
 
     private string _filePath = "";
     private string _errorMessage = "";
     private string _resultMessage = "";
     private string? _resultPath;
     private bool _busy;
+
+    public FilesViewModel(AppServices app)
+    {
+        _app = app;
+    }
 
     // ----- What the user picked -----
 
@@ -124,18 +132,31 @@ public sealed class FilesViewModel : ViewModelBase
         bool overwrite = false;
         if (File.Exists(destination))
         {
-            if (!confirmOverwrite(destination)) return false;
+            if (!confirmOverwrite(destination))
+            {
+                _app.Write(ActivityCategory.Files, encrypt ? "file.encrypt.cancelled" : "file.decrypt.cancelled",
+                    $"{(encrypt ? "Encrypting" : "Decrypting")} {_app.LogName(source)} was cancelled (the output file already existed).");
+                return false;
+            }
             overwrite = true;
         }
+
+        // A new service each time, so a changed "hashing strength" setting applies to the next file.
+        var service = new FileEncryptionService(_app.Settings.Get<int>(SettingIds.KdfIterations));
 
         IsBusy = true;
         try
         {
             await Task.Run(() =>
             {
-                if (encrypt) _service.Encrypt(source, destination, password, overwrite);
-                else _service.Decrypt(source, destination, password, overwrite);
+                if (encrypt) service.Encrypt(source, destination, password, overwrite);
+                else service.Decrypt(source, destination, password, overwrite);
             });
+
+            _app.Write(ActivityCategory.Files, encrypt ? "file.encrypted" : "file.decrypted",
+                encrypt ? $"Encrypted {_app.LogName(source)}. The original was kept."
+                        : $"Decrypted {_app.LogName(source)}.",
+                ActivitySeverity.Success);
 
             _resultPath = destination;
             ResultMessage = (encrypt ? "Encrypted. Saved as " : "Decrypted. Saved as ") + Path.GetFileName(destination);
@@ -146,14 +167,23 @@ public sealed class FilesViewModel : ViewModelBase
         catch (InvalidDataException ex)
         {
             ErrorMessage = ex.Message;
+            // A wrong password and a changed file look the same on purpose, so both are treated as a security event.
+            bool wrongOrTampered = ex.Message.StartsWith("Wrong password", StringComparison.Ordinal);
+            _app.Write(ActivityCategory.Files, wrongOrTampered ? "file.decrypt.wrongPassword" : "file.decrypt.invalid",
+                wrongOrTampered
+                    ? $"Could not decrypt {_app.LogName(source)}: wrong password, or the file was changed after it was encrypted."
+                    : $"Could not decrypt {_app.LogName(source)}: it is not a valid Aegis file.",
+                wrongOrTampered ? ActivitySeverity.Security : ActivitySeverity.Error);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ErrorMessage = "Could not read or write the file: " + ex.Message;
+            LogFailure(encrypt, source, ex);
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
+            LogFailure(encrypt, source, ex);
         }
         finally
         {
@@ -161,6 +191,11 @@ public sealed class FilesViewModel : ViewModelBase
         }
         return false;
     }
+
+    private void LogFailure(bool encrypt, string source, Exception ex) =>
+        _app.Write(ActivityCategory.Files, encrypt ? "file.encrypt.failed" : "file.decrypt.failed",
+            $"{(encrypt ? "Encrypting" : "Decrypting")} {_app.LogName(source)} failed ({ex.GetType().Name}).",
+            ActivitySeverity.Error);
 
     private void RaiseFileChanged()
     {

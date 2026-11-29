@@ -1,0 +1,206 @@
+<UserControl x:Class="AegisSDS.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:AegisSDS.App.Views">
+    <!-- DataContext is a SettingsViewModel -->
+    <Grid HorizontalAlignment="Stretch">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="760"/>
+        </Grid.ColumnDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Settings" Style="{StaticResource TitleText}"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,20"
+                       Text="The recommended settings suit most people. Every change is saved straight away and written to the Activity Log."/>
+
+            <!-- Search, filter and the advanced switch -->
+            <Border Style="{StaticResource Card}" Padding="20,16">
+                <StackPanel>
+                    <TextBlock Text="Search settings" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Search settings"/>
+                    <WrapPanel Margin="0,14,0,0">
+                        <CheckBox Content="Show only what I changed" IsChecked="{Binding OnlyChanged}" Margin="0,0,28,6"/>
+                        <CheckBox Content="Show advanced settings" IsChecked="{Binding ShowAdvanced}" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"
+                               Text="Advanced settings show wider choices. Anything less safe than recommended is marked with a warning sign and asks you first."/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusText}" Margin="4,12,0,0"/>
+
+            <!-- Presets -->
+            <StackPanel Visibility="{Binding ShowFixedCards, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="Quick setup" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                <ItemsControl ItemsSource="{Binding Presets}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource Card}" Margin="0,0,10,0" Padding="16">
+                                <DockPanel LastChildFill="True">
+                                    <Button DockPanel.Dock="Bottom" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"
+                                            Margin="0,12,0,0" Content="Use these" Command="{Binding ApplyCommand}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Use {0} settings'}"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource SectionHeading}" FontSize="14"/>
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- Settings, drawn from the catalogue -->
+            <ItemsControl ItemsSource="{Binding Sections}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                            <Border Style="{StaticResource Card}" Padding="20,4">
+                                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,16">
+                                                <StackPanel>
+                                                    <DockPanel LastChildFill="True">
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                                                                Content="Reset" Command="{Binding ResetCommand}" VerticalAlignment="Top"
+                                                                AutomationProperties.Name="{Binding Title, StringFormat='Reset {0} to the recommended value'}"
+                                                                Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}"/>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
+                                                                       FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                            <Border Style="{StaticResource Badge}"
+                                                                    Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="Modified" Foreground="{StaticResource AccentBrush}" FontSize="11"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,10"/>
+
+                                                    <!-- On / off -->
+                                                    <CheckBox Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"
+                                                              IsChecked="{Binding IsOn, Mode=OneWay}"
+                                                              AutomationProperties.Name="{Binding Title}"
+                                                              Visibility="{Binding IsToggle, Converter={StaticResource BoolToVis}}"/>
+
+                                                    <!-- One of a list -->
+                                                    <ItemsControl ItemsSource="{Binding Options}" Focusable="False"
+                                                                  Visibility="{Binding IsChoice, Converter={StaticResource BoolToVis}}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <WrapPanel/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Button Style="{StaticResource ChipButton}" Command="{Binding SelectCommand}"
+                                                                        ToolTip="{Binding Hint}"
+                                                                        AutomationProperties.Name="{Binding Label}"
+                                                                        AutomationProperties.HelpText="{Binding Hint}">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                                                   Foreground="{StaticResource DangerBrush}" Margin="0,0,6,0"
+                                                                                   VerticalAlignment="Center"
+                                                                                   Visibility="{Binding IsLessSafe, Converter={StaticResource BoolToVis}}"/>
+                                                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+
+                                                    <TextBlock Text="{Binding DefaultText}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"/>
+                                                    <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}" FontSize="12" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Style="{StaticResource MutedText}" Margin="4,24,0,0"
+                       Text="No settings match. Try another word, or untick &quot;Show only what I changed&quot;."
+                       Visibility="{Binding NothingFound, Converter={StaticResource BoolToVis}}"/>
+
+            <StackPanel Visibility="{Binding ShowFixedCards, Converter={StaticResource BoolToVis}}">
+
+                <!-- Scanner: the VirusTotal key -->
+                <TextBlock Text="Scanner" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="VirusTotal key" Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding KeyStatusText}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"/>
+
+                        <TextBlock Style="{StaticResource FieldLabel}"
+                                   Text="Add or replace the key (paste it from your VirusTotal profile)"/>
+                        <DockPanel LastChildFill="True">
+                            <Button DockPanel.Dock="Right" Content="Save key" Style="{StaticResource PrimaryButton}"
+                                    Margin="10,0,0,0" Click="SaveKey_Click"/>
+                            <local:RevealPasswordBox x:Name="SettingsKeyBox" EnterPressed="SettingsKeyBox_EnterPressed"
+                                                     AutomationProperties.Name="VirusTotal key"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding KeyMessage}" Style="{StaticResource ErrorText}"/>
+
+                        <Button Content="Remove key" Style="{StaticResource DangerButton}" HorizontalAlignment="Left"
+                                Margin="0,14,0,0" Command="{Binding RemoveKeyCommand}"
+                                Visibility="{Binding KeyConfigured, Converter={StaticResource BoolToVis}}"/>
+
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,14,0,0"
+                                   Text="Free VirusTotal keys are for personal, non-commercial use and allow 4 checks a minute and 500 a day. Only the file's fingerprint (SHA-256) is sent, never the file itself."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Data and privacy -->
+                <TextBlock Text="Data and privacy" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="What leaves this PC" Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"
+                                   Text="Nothing, except one thing you choose to do: when you check a file on the Vulnerability Scanner page, its fingerprint (a SHA-256 code) is sent to VirusTotal. The file itself, your passwords, your settings and your Activity Log never leave this computer."/>
+
+                        <TextBlock Text="Where your data is kept" Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,0"/>
+                        <TextBlock Text="{Binding DataFolder}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"/>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"
+                                   Text="vault.db is your encrypted vault, settings.json your settings and activity.db your Activity Log."/>
+
+                        <WrapPanel Margin="0,16,0,0">
+                            <Button Content="Open data folder" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                    Command="{Binding OpenDataFolderCommand}"/>
+                            <Button Content="Save settings to a file" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                    Command="{Binding ExportCommand}"/>
+                            <Button Content="Load settings from a file" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                    Command="{Binding ImportCommand}"/>
+                            <Button Content="Reset all settings" Style="{StaticResource DangerButton}" Margin="0,0,8,8"
+                                    Command="{Binding ResetAllCommand}"/>
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"
+                                   Text="A saved settings file holds no passwords or keys, so it is safe to copy to another PC."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- About -->
+                <TextBlock Text="About" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Aegis SDS (Secure Desktop Suite)" Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Version}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"/>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,8,0,0"
+                                   Text="A password vault, file encryption, a file malware check and a security check-up for Windows PCs in small shops. There is no password recovery: if you forget your master password, nobody can get it back, including us."/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

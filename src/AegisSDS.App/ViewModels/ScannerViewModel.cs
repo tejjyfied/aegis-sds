@@ -1,3 +1,5 @@
+using AegisSDS.App.Services;
+
 namespace AegisSDS.App.ViewModels;
 
 /// <summary>
@@ -6,5 +8,7 @@ namespace AegisSDS.App.ViewModels;
 /// </summary>
 public sealed class ScannerViewModel : ViewModelBase
 {
-    public FileCheckViewModel FileCheck { get; } = new();
+    public ScannerViewModel(AppServices app) => FileCheck = new FileCheckViewModel(app);
+
+    public FileCheckViewModel FileCheck { get; }
 }

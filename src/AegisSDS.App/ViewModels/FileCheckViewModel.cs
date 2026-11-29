@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
-using System.Text.RegularExpressions;
+using AegisSDS.App.Services;
+using AegisSDS.Core.Activity;
 using AegisSDS.Core.Malware;
 
 namespace AegisSDS.App.ViewModels;
@@ -40,9 +41,7 @@ public sealed class FileCheckViewModel : ViewModelBase
 {
     // One shared connection helper for the life of the app, as Microsoft recommends.
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    private static readonly Regex LooksLikeKey = new("^[A-Za-z0-9]{32,128}$", RegexOptions.Compiled);
-
-    private readonly ApiKeyStore _keys = new(ApiKeyStore.DefaultPath);
+    private readonly AppServices _app;
     private readonly FileCheckService _service;
 
     private bool _keyConfigured;
@@ -55,11 +54,22 @@ public sealed class FileCheckViewModel : ViewModelBase
     private FileCheckResult? _result;
     private bool _showAllVendors;
 
-    public FileCheckViewModel()
+    public FileCheckViewModel(AppServices app)
     {
-        _service = new FileCheckService(new VirusTotalClient(Http), () => _keys.Load());
-        _keyConfigured = _keys.HasKey;
+        _app = app;
+        _service = new FileCheckService(new VirusTotalClient(Http), () => _app.ApiKeys.Load());
+        _keyConfigured = _app.ApiKeys.HasKey;
+
+        // The key can also be added or removed on the Settings page.
+        _app.ApiKeys.Changed += (_, _) =>
+        {
+            KeyConfigured = _app.ApiKeys.HasKey;
+            if (!KeyConfigured) ClearFile();
+        };
     }
+
+    /// <summary>Set by the main window so the page can link to Settings.</summary>
+    public Action? OpenSettings { get; set; }
 
     // ----- The VirusTotal key -----
 
@@ -74,32 +84,10 @@ public sealed class FileCheckViewModel : ViewModelBase
 
     public void SaveKey(string key)
     {
-        KeyMessage = "";
-        key = (key ?? "").Trim();
-
-        if (!LooksLikeKey.IsMatch(key))
-        {
-            KeyMessage = "That does not look like a VirusTotal key. It is a long run of letters and numbers with no spaces.";
-            return;
-        }
-
-        try
-        {
-            _keys.Save(key);
-            KeyConfigured = true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
-        {
-            KeyMessage = "The key could not be saved on this PC: " + ex.Message;
-        }
+        KeyMessage = _app.ApiKeys.Save(key) ?? "";
     }
 
-    public void RemoveKey()
-    {
-        _keys.Delete();
-        KeyConfigured = _keys.HasKey;
-        ClearFile();
-    }
+    public void RemoveKey() => _app.ApiKeys.Remove();
 
     // ----- The file -----
 
@@ -187,9 +175,29 @@ public sealed class FileCheckViewModel : ViewModelBase
         {
             _result = await _service.CheckAsync(_filePath, progress);
             RaiseResultChanged();
+
+            var r = _result.Reputation;
+            (string verdict, ActivitySeverity severity) = r.Verdict switch
+            {
+                Verdict.Clean => ("no security vendor flagged it", ActivitySeverity.Success),
+                Verdict.Suspicious => ($"{r.Flagged} of {r.EnginesChecked} vendors flagged it (suspicious)", ActivitySeverity.Warning),
+                Verdict.Malicious => ($"{r.Flagged} of {r.EnginesChecked} vendors flagged it as malware", ActivitySeverity.Security),
+                _ => ("VirusTotal has never seen it (not the same as safe)", ActivitySeverity.Info),
+            };
+            _app.Write(ActivityCategory.Scanner, "scanner.check.done",
+                $"Checked {_app.LogName(_filePath)}: {verdict}. Only the fingerprint was sent.", severity);
         }
         catch (VirusTotalException ex)
         {
+            _app.Write(ActivityCategory.Scanner, "scanner.check.error." + ex.Kind.ToString().ToLowerInvariant(),
+                $"File check could not finish: {ex.Kind switch
+                {
+                    VirusTotalError.InvalidKey => "VirusTotal did not accept the key",
+                    VirusTotalError.RateLimited => "the free VirusTotal limit was reached",
+                    VirusTotalError.Offline => "no internet connection",
+                    VirusTotalError.Timeout => "VirusTotal did not answer in time",
+                    _ => "VirusTotal returned an error",
+                }}.", ActivitySeverity.Error);
             ErrorMessage = ex.Kind switch
             {
                 VirusTotalError.InvalidKey => "VirusTotal did not accept your key. Check that it was copied in full, or remove it and add it again.",
@@ -202,10 +210,14 @@ public sealed class FileCheckViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ErrorMessage = "The file could not be read: " + ex.Message;
+            _app.Write(ActivityCategory.Scanner, "scanner.check.failed",
+                $"File check of {_app.LogName(_filePath)} failed: the file could not be read.", ActivitySeverity.Error);
         }
         catch (Exception ex)
         {
             ErrorMessage = "The check could not finish: " + ex.Message;
+            _app.Write(ActivityCategory.Scanner, "scanner.check.failed",
+                $"File check failed ({ex.GetType().Name}).", ActivitySeverity.Error);
         }
         finally
         {

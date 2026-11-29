@@ -177,11 +177,25 @@
                             <TextBlock Text="{Binding FilesStatus}" Style="{StaticResource MutedText}" FontSize="13"/>
                         </DockPanel>
                     </Border>
-                    <Border Padding="0,14">
+                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,14">
                         <DockPanel LastChildFill="True">
                             <TextBlock DockPanel.Dock="Left" Text="Vulnerability Scanner" Foreground="{StaticResource TextBrush}"
                                        FontSize="14" FontWeight="SemiBold" Width="170"/>
                             <TextBlock Text="{Binding ScannerStatus}" Style="{StaticResource MutedText}" FontSize="13"/>
+                        </DockPanel>
+                    </Border>
+                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,14">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Left" Text="Activity Log" Foreground="{StaticResource TextBrush}"
+                                       FontSize="14" FontWeight="SemiBold" Width="170"/>
+                            <TextBlock Text="{Binding ActivityStatus}" Style="{StaticResource MutedText}" FontSize="13"/>
+                        </DockPanel>
+                    </Border>
+                    <Border Padding="0,14">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Left" Text="Settings" Foreground="{StaticResource TextBrush}"
+                                       FontSize="14" FontWeight="SemiBold" Width="170"/>
+                            <TextBlock Text="{Binding SettingsStatus}" Style="{StaticResource MutedText}" FontSize="13"/>
                         </DockPanel>
                     </Border>
                 </StackPanel>

@@ -1,21 +1,24 @@
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Windows.Threading;
 using AegisSDS.App.Services;
+using AegisSDS.Core.Activity;
 using AegisSDS.Core.Security;
+using AegisSDS.Core.Settings;
 using AegisSDS.Core.Vault;
 
 namespace AegisSDS.App.ViewModels;
 
 public enum VaultState { Setup, Locked, Unlocked }
 
+/// <summary>Why the vault was locked. Each reason is logged differently.</summary>
+public enum LockReason { Manual, Inactivity, WindowsLocked, AppClosing }
+
 public sealed class VaultViewModel : ViewModelBase
 {
-    private static readonly TimeSpan AutoLockAfter = TimeSpan.FromMinutes(5);
-
+    private readonly AppServices _app;
     private readonly VaultService _vault;
-    private readonly ClipboardService _clipboard = new();
-    private readonly DispatcherTimer _autoLockTimer = new() { Interval = AutoLockAfter };
+    private readonly ClipboardService _clipboard;
+    private readonly DispatcherTimer _autoLockTimer = new();
 
     private List<VaultEntry> _all = new();
     private bool _refreshing;
@@ -36,25 +39,42 @@ public sealed class VaultViewModel : ViewModelBase
     private string _editUrl = "";
     private string _editNotes = "";
 
-    public VaultViewModel()
-        : this(new VaultService(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AegisSDS", "vault.db")))
+    public VaultViewModel(AppServices app)
     {
-    }
-
-    public VaultViewModel(VaultService vault)
-    {
-        _vault = vault;
+        _app = app;
+        _vault = new VaultService(app.Paths.VaultFile, app.Settings.Get<int>(SettingIds.KdfIterations));
+        _clipboard = new ClipboardService(() => _app.Settings.Get<int>(SettingIds.ClipboardClearSeconds));
         _state = _vault.Exists() ? VaultState.Locked : VaultState.Setup;
 
-        _autoLockTimer.Tick += (_, _) => Lock("Locked after 5 minutes of inactivity.");
+        _autoLockTimer.Interval = AutoLockAfter;
+        _autoLockTimer.Tick += (_, _) => Lock(LockReason.Inactivity);
+        _app.Settings.Changed += OnSettingsChanged;
 
         NewEntryCommand = new RelayCommand(_ => NewEntry());
         SaveCommand = new RelayCommand(_ => Save());
-        GenerateCommand = new RelayCommand(_ => EditPassword = PasswordGenerator.Generate(20));
+        GenerateCommand = new RelayCommand(_ => Generate());
         CopyPasswordCommand = new RelayCommand(_ => Copy(EditPassword, "Password"));
         CopyUsernameCommand = new RelayCommand(_ => Copy(EditUsername, "Username"));
-        LockCommand = new RelayCommand(_ => Lock());
+        LockCommand = new RelayCommand(_ => Lock(LockReason.Manual));
+    }
+
+    private TimeSpan AutoLockAfter => TimeSpan.FromMinutes(_app.Settings.Get<int>(SettingIds.AutoLockMinutes));
+
+    private void OnSettingsChanged(object? sender, IReadOnlyList<SettingChange> changes)
+    {
+        foreach (var c in changes)
+        {
+            if (c.Definition.Id == SettingIds.AutoLockMinutes)
+            {
+                // Apply straight away, and restart the countdown from now.
+                _autoLockTimer.Interval = AutoLockAfter;
+                if (State == VaultState.Unlocked) { _autoLockTimer.Stop(); _autoLockTimer.Start(); }
+            }
+            else if (c.Definition.Id == SettingIds.KdfIterations)
+            {
+                _vault.NewVaultIterations = _app.Settings.Get<int>(SettingIds.KdfIterations);
+            }
+        }
     }
 
     // ----- State -----
@@ -163,11 +183,14 @@ public sealed class VaultViewModel : ViewModelBase
         try
         {
             await Task.Run(() => _vault.Create(password));
+            _app.Write(ActivityCategory.Vault, "vault.created", "A new password vault was created.", ActivitySeverity.Success);
             EnterUnlocked();
         }
         catch (Exception ex)
         {
             ErrorMessage = "Could not create the vault: " + ex.Message;
+            _app.Write(ActivityCategory.Vault, "vault.create.failed",
+                $"The vault could not be created ({ex.GetType().Name}).", ActivitySeverity.Error);
         }
         finally
         {
@@ -190,17 +213,23 @@ public sealed class VaultViewModel : ViewModelBase
         try
         {
             await Task.Run(() => _vault.Unlock(password));
+            _app.Write(ActivityCategory.Vault, "vault.unlocked", "Vault unlocked.", ActivitySeverity.Success);
             EnterUnlocked();
         }
         catch (WrongMasterPasswordException)
         {
             _failedAttempts++;
+            // Only the count is logged, never anything about what was typed.
+            _app.Write(ActivityCategory.Vault, "vault.unlock.failed",
+                $"Wrong master password entered (attempt {_failedAttempts} in a row).", ActivitySeverity.Security);
             await Task.Delay(Math.Min(_failedAttempts * 500, 5000)); // slows down repeated guessing
             ErrorMessage = "Incorrect master password.";
         }
         catch (Exception ex)
         {
             ErrorMessage = "Could not open the vault: " + ex.Message;
+            _app.Write(ActivityCategory.Vault, "vault.unlock.error",
+                $"The vault could not be opened ({ex.GetType().Name}).", ActivitySeverity.Error);
         }
         finally
         {
@@ -208,9 +237,22 @@ public sealed class VaultViewModel : ViewModelBase
         }
     }
 
-    public void Lock(string? reason = null)
+    public void Lock(LockReason reason)
     {
         if (State != VaultState.Unlocked) return;
+
+        int minutes = _app.Settings.Get<int>(SettingIds.AutoLockMinutes);
+        (string action, string logText, string? screenText) = reason switch
+        {
+            LockReason.Inactivity => ("vault.autolocked",
+                $"Vault locked automatically after {minutes} minute{(minutes == 1 ? "" : "s")} without use.",
+                $"Locked after {minutes} minute{(minutes == 1 ? "" : "s")} of inactivity."),
+            LockReason.WindowsLocked => ("vault.locked.windows", "Vault locked because Windows was locked or went to sleep.",
+                "Locked because Windows was locked."),
+            LockReason.AppClosing => ("vault.locked.exit", "Vault locked because Aegis SDS was closed.", null),
+            _ => ("vault.locked", "Vault locked.", null),
+        };
+        _app.Write(ActivityCategory.Vault, action, logText);
 
         _autoLockTimer.Stop();
         _clipboard.ClearIfStillOurs();
@@ -222,7 +264,7 @@ public sealed class VaultViewModel : ViewModelBase
         Entries.Clear();
 
         ErrorMessage = "";
-        StatusMessage = reason ?? "";
+        StatusMessage = screenText ?? "";
         State = VaultState.Locked;
     }
 
@@ -281,6 +323,9 @@ public sealed class VaultViewModel : ViewModelBase
             {
                 saved = _vault.Add(EditTitle, EditUsername, EditPassword, EditUrl.Trim(), EditNotes);
             }
+            // Never the title, username or website: the log can be read while the vault is locked.
+            _app.Write(ActivityCategory.Vault, _editingId is null ? "vault.entry.added" : "vault.entry.edited",
+                _editingId is null ? "A vault entry was added." : "A vault entry was changed.", ActivitySeverity.Success);
 
             _all = _vault.List().ToList();
             LoadForm(saved);
@@ -300,6 +345,8 @@ public sealed class VaultViewModel : ViewModelBase
         try
         {
             _vault.Delete(id);
+            _app.Write(ActivityCategory.Vault, "vault.entry.deleted", "A vault entry was deleted.", ActivitySeverity.Warning,
+                ActivityTone.Neutral);
             _all = _vault.List().ToList();
             ClearForm();
             ApplyFilter();
@@ -314,9 +361,23 @@ public sealed class VaultViewModel : ViewModelBase
     private void Copy(string text, string what)
     {
         if (string.IsNullOrEmpty(text)) return;
-        StatusMessage = _clipboard.CopyWithAutoClear(text)
-            ? $"{what} copied. It will be cleared from the clipboard in {ClipboardService.ClearAfterSeconds} seconds."
+        bool ok = _clipboard.CopyWithAutoClear(text);
+        StatusMessage = ok
+            ? $"{what} copied. It will be cleared from the clipboard in {ClearText(_clipboard.ClearAfterSeconds)}."
             : "Could not copy. Another program is using the clipboard.";
+        if (ok)
+            _app.Write(ActivityCategory.Vault, what == "Password" ? "vault.password.copied" : "vault.username.copied",
+                $"{what} copied from a vault entry (cleared after {ClearText(_clipboard.ClearAfterSeconds)}).");
+    }
+
+    private static string ClearText(int seconds) =>
+        seconds % 60 == 0 ? (seconds == 60 ? "1 minute" : $"{seconds / 60} minutes") : $"{seconds} seconds";
+
+    private void Generate()
+    {
+        int length = _app.Settings.Get<int>(SettingIds.GeneratorLength);
+        EditPassword = PasswordGenerator.Generate(Math.Clamp(length, PasswordGenerator.MinLength, PasswordGenerator.MaxLength));
+        _app.Write(ActivityCategory.Vault, "vault.password.generated", $"A {length}-character password was generated.");
     }
 
     // ----- Helpers -----

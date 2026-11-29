@@ -1,3 +1,5 @@
+using AegisSDS.App.Services;
+using AegisSDS.Core.Activity;
 using AegisSDS.Core.Dashboard;
 using AegisSDS.Core.Scanning;
 
@@ -37,6 +39,7 @@ public sealed class DashboardViewModel : ViewModelBase
 
     private readonly VulnerabilityScanner _scanner = new(new WindowsProbe());
     private readonly VaultViewModel _vault;
+    private readonly AppServices _app;
 
     private ScanResult? _scan;
     private SecurityPosture _posture;
@@ -45,8 +48,9 @@ public sealed class DashboardViewModel : ViewModelBase
     private string _progressText = "";
     private string _errorMessage = "";
 
-    public DashboardViewModel(VaultViewModel vault)
+    public DashboardViewModel(AppServices app, VaultViewModel vault)
     {
+        _app = app;
         _vault = vault;
         _posture = Build();
         ScanCommand = new RelayCommand(async _ => await ScanAsync());
@@ -97,14 +101,28 @@ public sealed class DashboardViewModel : ViewModelBase
             ProgressText = p.Completed >= p.Total ? "Finishing..." : "Checking: " + p.CurrentTitle;
         });
 
+        _app.Write(ActivityCategory.Dashboard, "dashboard.scan.started", "Security Dashboard scan started.");
         try
         {
             _scan = await _scanner.ScanAsync(progress);
             Refresh();
+            int problems = _posture.Findings.Count(f => f.Status is FindingStatus.Fail or FindingStatus.Warn);
+            _app.Write(ActivityCategory.Dashboard, "dashboard.scan.finished",
+                _posture.Score is int score
+                    ? $"Security Dashboard scan finished: score {score} ({RatingText}), {problems} item{(problems == 1 ? "" : "s")} to fix."
+                    : "Security Dashboard scan finished, but no setting could be read, so there is no score.",
+                _posture.Rating switch
+                {
+                    SecurityRating.Good => ActivitySeverity.Success,
+                    SecurityRating.NeedsAttention or SecurityRating.AtRisk => ActivitySeverity.Warning,
+                    _ => ActivitySeverity.Info,
+                });
         }
         catch (Exception ex)
         {
             ErrorMessage = "The scan could not finish: " + ex.Message;
+            _app.Write(ActivityCategory.Dashboard, "dashboard.scan.failed",
+                $"Security Dashboard scan could not finish ({ex.GetType().Name}).", ActivitySeverity.Error);
         }
         finally
         {
@@ -203,7 +221,39 @@ public sealed class DashboardViewModel : ViewModelBase
 
     public string FilesStatus => "Ready. Choose any file to lock or open it.";
 
-    public string ScannerStatus => "Ready. Check any file for malware.";
+    public string ScannerStatus => _app.ApiKeys.HasKey
+        ? "Ready. Check any file for malware."
+        : "Needs a free VirusTotal key before the first check.";
+
+    public string ActivityStatus
+    {
+        get
+        {
+            var today = _app.Log.Query(new ActivityQuery { FromUtc = DateTime.Today.ToUniversalTime(), Limit = 10_000 });
+            int alerts = today.Count(e => e.Severity == ActivitySeverity.Security);
+            string text = today.Count == 1 ? "Recording. 1 event today" : $"Recording. {today.Count} events today";
+            return alerts == 0 ? text + "." : text + $", {alerts} security alert{(alerts == 1 ? "" : "s")}.";
+        }
+    }
+
+    public string SettingsStatus
+    {
+        get
+        {
+            int changed = AegisSDS.Core.Settings.SettingCatalog.All.Count(d => !d.Hidden && _app.Settings.IsModified(d.Id));
+            return changed == 0 ? "Using the recommended settings."
+                : changed == 1 ? "1 setting changed from the recommended value." : $"{changed} settings changed from the recommended values.";
+        }
+    }
+
+    /// <summary>Called when the page is shown, so the module lines are current.</summary>
+    public void RefreshModules()
+    {
+        Raise(nameof(VaultStatus));
+        Raise(nameof(ScannerStatus));
+        Raise(nameof(ActivityStatus));
+        Raise(nameof(SettingsStatus));
+    }
 
     // ----- Refresh -----
 

@@ -24,13 +24,12 @@ public sealed class VaultService : IDisposable
 
     private readonly string _dbPath;
     private readonly string _connectionString;
-    private readonly int _iterations;
     private byte[]? _key;
 
     public VaultService(string dbPath, int iterations = CryptoEngine.DefaultIterations)
     {
         _dbPath = Path.GetFullPath(dbPath);
-        _iterations = iterations;
+        NewVaultIterations = iterations;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _dbPath,
@@ -42,6 +41,9 @@ public sealed class VaultService : IDisposable
     }
 
     public bool IsUnlocked => _key is not null;
+
+    /// <summary>Key-derivation cost used when a new vault is created. An existing vault keeps the cost stored in it.</summary>
+    public int NewVaultIterations { get; set; }
 
     /// <summary>True when a vault has already been created at this location.</summary>
     public bool Exists()
@@ -70,7 +72,7 @@ public sealed class VaultService : IDisposable
             throw new InvalidOperationException("A vault already exists.");
 
         byte[] salt = CryptoEngine.GenerateSalt();
-        byte[] key = CryptoEngine.DeriveKey(masterPassword, salt, _iterations);
+        byte[] key = CryptoEngine.DeriveKey(masterPassword, salt, NewVaultIterations);
         byte[] verifier = CryptoEngine.EncryptGcm(VerifierPlain, key, VerifierAad);
 
         using (var conn = Open())
@@ -79,7 +81,7 @@ public sealed class VaultService : IDisposable
             Exec(conn, tx, "CREATE TABLE IF NOT EXISTS VaultMeta (Key TEXT PRIMARY KEY, Value BLOB NOT NULL)");
             Exec(conn, tx, "CREATE TABLE IF NOT EXISTS CredentialEntry (Id TEXT PRIMARY KEY, Payload BLOB NOT NULL, CreatedUtc TEXT NOT NULL, UpdatedUtc TEXT NOT NULL)");
             Exec(conn, tx, "INSERT INTO VaultMeta (Key, Value) VALUES ($k, $v)", ("$k", "salt"), ("$v", salt));
-            Exec(conn, tx, "INSERT INTO VaultMeta (Key, Value) VALUES ($k, $v)", ("$k", "iterations"), ("$v", BitConverter.GetBytes(_iterations)));
+            Exec(conn, tx, "INSERT INTO VaultMeta (Key, Value) VALUES ($k, $v)", ("$k", "iterations"), ("$v", BitConverter.GetBytes(NewVaultIterations)));
             Exec(conn, tx, "INSERT INTO VaultMeta (Key, Value) VALUES ($k, $v)", ("$k", "verifier"), ("$v", verifier));
             tx.Commit();
         }
