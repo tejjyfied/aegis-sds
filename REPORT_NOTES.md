@@ -60,3 +60,110 @@ Written as the build goes. Each section says what a feature does, which use case
 - **Clipboard:** copied passwords are marked so Windows clipboard history (Win+V) and cloud clipboard do not keep them, and they still clear after the chosen time.
 - **Confirmations:** "Delete entry", "Replace file" and "Remove key" now default to **No**, so pressing Enter by habit does nothing harmful.
 - **VirusTotal key:** can now be managed in Settings → Scanner as well as on the scanner page.
+
+---
+
+## Phase 2: Credential Vault (lockout, erase, key slots, key file)
+
+### 4. Wrong-password limit (lockout)
+**What it does.** Counts wrong master passwords in a row. The first 4 cost nothing. From the 5th, each wrong try forces a wait: 30 s, 1 min, 5 min, 15 min, then 1 hour. At the **10th wrong try the vault is blocked for good**: the password box disappears, and the only way forward is "Erase vault and start over". The screen says in plain words how many tries are left and when the next try is allowed (live countdown). A correct password resets the count. Wrong key files count the same way, because a wrong password and a wrong key file cannot be told apart. All three numbers are Advanced settings (waits start after 3/5/7, waits standard/longer/shorter, block after 8/10/15/20). Values above the recommended range need a "less safe" confirmation.
+
+For `.aegis` files, after 3 wrong passwords in a row each try waits a little (2 s, 4 s … up to 10 s).
+
+**Use case.** Changes UC-02 (Unlock vault): adds the wait and block paths.
+
+**Screens to capture.** Locked screen with "2 wrong tries so far. 3 more before you have to wait". Locked screen during a wait (countdown, Unlock button disabled, "Forgot your master password?" link still there). "Vault blocked" card. Activity Log rows `vault.unlock.failed`, `vault.lockout.wait`, `vault.lockout.blocked` (Security). The three lockout settings in Advanced mode.
+
+**Data stored.** Count, lock-until time, last-seen time and the blocked flag, never anything about what was typed. Kept in two places: `%LOCALAPPDATA%\AegisSDS\lockout.dat` (DPAPI-protected for the Windows account) and a `lockout` row in the vault file. The stricter of the two copies wins, so deleting one does not reset the count.
+
+**Security reasoning.** It stops guessing through the app at the shop PC. "Now" never goes backwards: if the clock is moved back, the wait is kept.
+
+**Limitations (be honest in the report).**
+- It does **not** stop someone who copies `vault.db` and guesses offline at full speed. The slow key derivation (PBKDF2, 600,000+ rounds) and a strong master password protect against that.
+- **Sabotage risk of the permanent block (the user's own design choice):** anyone at the PC can type 10 wrong passwords on purpose and force the owner to erase the vault. Mitigations: lock Windows when away (the vault also locks with Windows), keep an encrypted copy.
+- Someone with full control of the Windows account could delete both copies of the lockout state. That needs the same access as an offline attack.
+
+### 5. Erase vault and start over (vault purge)
+**What it does.** The honest answer to a forgotten (or leaked) master password, since there is no recovery and no "change master password". Entry points: the "Forgot your master password?" link on the locked screen ("There is no way to get it back. You can erase this vault and start a new one."), the "Vault blocked" card, Vault options on the unlocked vault, and Settings → Vault safety. It works locked, unlocked, during a wait and when blocked, and it needs no password. If the vault is unlocked it first offers to save an encrypted copy. The confirmation window lists exactly what is destroyed and what is kept, says it is **not a recovery**, has Cancel focused (Enter and Esc cancel), and the red button only works once `ERASE MY VAULT` is typed exactly. This confirmation cannot be turned off. Afterwards the first-run setup screen appears again, with the irrecoverability acknowledgement.
+
+**How it works (order matters).** (1) write a "purge in progress" marker; (2) delete the wrapped vault key, salt and settings rows with SQLite `secure_delete` on, which makes all data unreadable straight away; (3) overwrite every vault file (database, journal/WAL/SHM, and optionally the upgrade backups) with random data, then delete it; (4) reset the lockout state; (5) remove the marker. If the app stops half way, the next start finishes the job. Because step 2 removes the salt, a half-erased file never looks like a working vault. Settings and the Activity Log are kept ("Vault erased" is logged with no details).
+
+**Use case.** New: **UC-09 Erase vault.**
+
+**Screens to capture.** "Forgot your master password?" link. The erase window (empty, then with the phrase typed). The setup screen afterwards with the "The vault was erased…" message. Activity Log `vault.erased`.
+
+**Limitations.** It is deliberate data loss, not recovery. Copies or key files saved elsewhere are not touched (the screen says so) and still need the old password. Overwriting is best-effort on SSDs (see the shredding notes in Phase 3), but the key is destroyed first, so leftover blocks are ciphertext.
+
+### 6. Key slots and the format upgrade
+**What changed.** Before: the entries were encrypted directly with the key derived from the master password (format 1). Now (format 2): a random 256-bit **vault key** encrypts the entries, and it is stored only "wrapped" (AES-256-GCM) under a key derived from the master password (plus the key file, if used). This is what makes adding a key file possible without changing the master password, and it makes erasing instant (destroy the wrapped key).
+
+**Upgrade.** A format-1 vault is upgraded on its first successful unlock: the file is copied to `vault.v1-backup-<date>.db` first, then every entry is re-encrypted with the new vault key in **one transaction**. If anything fails, nothing is half-written and the vault keeps working in the old format (logged as a Warning). Tested with old-format fixture files.
+
+**Security reasoning.** A wrong password fails the GCM check on the key slot, so the old "verifier" record is no longer needed. SQLite `secure_delete` is on, so an old slot is overwritten when the slot changes (there is a test for this).
+
+### 7. Key file (second factor)
+**What it does.** Optional. At vault creation ("Also require a key file") or later under Vault options, the user picks "Create a new key file" (Aegis writes 64 random bytes, refusing to overwrite an existing file) or "Use an existing file" (any file that will never change). From then on the vault needs the master password **and** the file. Adding or removing it asks for the master password again (and the current key file, to remove it). It re-wraps the vault key; the master password is not changed, so this is **not** a "change master password" feature. An explicit acknowledgement is required: "if I lose or change this key file, my vault cannot be opened by anyone".
+
+**How it works.** Key-encryption key = HMAC-SHA256(PBKDF2(master password), "AegisSDS key file v1" ‖ SHA-256(key file)). Same idea as KeePassXC (already in the report's case study). Fully offline.
+
+**Use case.** Changes UC-01 (Create vault) and UC-02 (Unlock vault). New: **UC-10 Manage key file.**
+
+**Screens to capture.** Setup with the key-file box ticked. Locked screen with the "Key file: Choose…" row. Vault options panel.
+
+**Limitations.** Losing or editing the key file means losing the vault, and there is no recovery. Aegis does not remember where the key file is, so the user picks it at every unlock. A key file only helps if it is kept away from the PC (for example on a USB stick); a key file sitting next to `vault.db` adds little. Windows Hello and authenticator codes were considered and dropped (decision 29 Nov).
+
+### 8. Other Phase 2 changes
+- "Save an encrypted copy" (Vault options) copies `vault.db` as it is. The copy still needs the same password and key file. This is the offline alternative to cloud sync. (Restoring a copy = put it back as `vault.db`; a guided restore is a Should item.)
+- The unlocked header shows the real auto-lock time from Settings (it used to say "5 minutes" always).
+
+**Claims to update in the report:** the vault design section (key slots, upgrade); the use case list (UC-09, UC-10); and Table 1.1 / scope, which should list the lockout and erase.
+
+---
+
+## Phase 3: File Encryption and Secure Shredding
+
+Assumption written into the design: **no BitLocker or other full-disk encryption** (many shops run Windows Home). Aegis protects files on its own, and drive encryption is only a bonus.
+
+### 9. Verify, then deal with the original
+**What it does.** Every encrypted file is checked before it is put in place: the new `.aegis` file is read back from disk, its HMAC verified, and it is decrypted (in memory, to a hash only, so no plaintext is written) and its SHA-256 compared with the original's, along with the stored name. Only if that passes is it moved into place, and only then does the "after encrypting" setting apply: **Ask me each time** (default), Keep it, Move it to the Recycle Bin, or Shred it. "Ask" shows a small window with "Keep it" as the default (Enter/Esc keeps). A failed check throws the encrypted copy away and never touches the original.
+
+**Why.** Encrypting only makes a locked copy; while the readable original sits next to it, nothing is protected. Without disk encryption the plaintext is already on the disk, so the original has to be dealt with properly, and only once the encrypted copy is known to work.
+
+**Use case.** Changes UC-03 (Encrypt file).
+
+### 10. Secure File Shredding (reinstated)
+**Note for the report:** shredding was already in the original proposal and in **Table 1.1**, so this reinstates it. Update the scope/objectives text and the module description accordingly.
+
+**What it does.** A "Shred files" area on the File Encryption page (choose files, choose a folder, or drag them in), also used when "Shred it" is chosen after encrypting. For each file: overwrite every byte with cryptographically random data (1 pass by default; 3 or 7 in Advanced mode), flush to disk, cut to zero length, rename to a random name, then delete. Folders are emptied, then removed. Progress bar and Stop button. Per-file result list with icon + word + colour, and "Try the files that were in use again". Each shredded file is logged by name only (hidden if the setting is off).
+
+**Rules.** Only paths the user chose. Links (symbolic links, junctions) are never followed: links inside a chosen folder are left alone, and choosing a link itself is refused. Read-only files are handled. Files open in another program are reported and can be retried. **Refused:** the Windows folder, Program Files (both), a whole drive, the whole user folder (or any folder above it, such as `C:\Users`), and the Aegis data folder (the vault is only erased through "Erase vault"). Stopping part way leaves the current file partly overwritten (damaged) but not deleted, and says so.
+
+**Mandatory confirmation (cannot be turned off).** A window with the number of files and folders, the total size, the first 10 names, anything that will not be touched, and: "This permanently destroys the file. It does not go to the Recycle Bin and cannot be undone." Cancel has the focus. One file: tick "I understand…", then "Shred permanently". Several files or any folder: type `SHRED`.
+
+**Honesty about limits.** The page says "For sensitive files, encrypt them first. Shredding is a clean-up, not a guarantee." It has an expandable "Why best-effort?". The drive type is detected (hard disk / SSD / USB / network / cloud-synced folder via OneDrive, Google Drive, Dropbox, iCloud) and the matching message is shown on the page and in the confirmation.
+
+**Use case.** New: **UC-11 Shred files.**
+
+**Screens to capture.** Shred area with files chosen and the storage note. "Why best-effort?" open. Confirmation for one file (tick box) and for a folder (type SHRED). Progress with Stop. The result list (including a refused item, for example trying to shred the Aegis data folder).
+
+**Limitations.** Best effort on SSDs and USB sticks (wear levelling), cloud-synced folders (online versions and recycle bin), Windows shadow copies and backups. More passes add time, not much safety. The original file name may still appear in places such as Windows "recent files" lists. SSD detection needs a Windows storage query that some PCs only allow for administrators; then it says "could not tell".
+
+### 11. Hide the file name
+**What it does.** Option (setting "Hide file names", also a tick box on the page) to save encrypted files as `Encrypted file 2026-11-28 1.aegis`. The real name and extension are stored **inside** the encrypted data and restored on decrypt.
+
+**Format.** `.aegis` format version 2: the encrypted data starts with a small metadata record holding the original name. The header (with the version number) is covered by the HMAC, so changing the version byte is detected. **Version 1 files still open** (tested with old-format fixtures). Names read from inside a file are cleaned so they can never point outside the chosen folder (no `..`, no folders, no device names like `CON`).
+
+### 12. Several files at once
+**What it does.** Add or drag in any number of files. One password for the whole batch. `.aegis` files are decrypted, anything else is encrypted; a mixed list is refused with a plain message. It carries on past a failure (wrong password, file in use, missing), with a result per file and a summary ("4 of 5 files encrypted and checked. 1 had a problem"). Progress ("Encrypting and checking 2 of 5: report.pdf") and Cancel, which leaves no partial output.
+
+**Never overwrites.** If `report.pdf.aegis` (or the decrypted `report.pdf`) already exists, the new file is saved as `report (2).pdf.aegis` / `report (2).pdf`. Optional output folder in Settings → Files (Advanced).
+
+**Use case.** Changes UC-03 (Encrypt file) and UC-04 (Decrypt file), to match the report's "one or more files" requirement.
+
+### 13. Settings added (Files section)
+After encrypting (Ask / Keep / Recycle Bin / Shred), Hide file names, Save files in (folder, Advanced), Shredding passes (1 / 3 / 7, Advanced).
+
+### Claims to update in the report
+- The File Encryption module now covers several files, hidden names, verify-then-remove and shredding.
+- "The original is kept" is no longer always true: it depends on the user's choice after a verified encrypt.
+- Scope: secure shredding is back in scope (Table 1.1).

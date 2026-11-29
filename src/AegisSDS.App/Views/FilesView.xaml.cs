@@ -33,8 +33,8 @@ public partial class FilesView : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // A different file means a different password, so never carry one over.
-        if (e.PropertyName == nameof(FilesViewModel.FilePath)) ClearPasswords();
+        // A different set of files (or switching between encrypt and decrypt) means a different password.
+        if (e.PropertyName is nameof(FilesViewModel.Kind) or nameof(FilesViewModel.HasFiles)) ClearPasswords();
     }
 
     private void ClearPasswords()
@@ -43,12 +43,12 @@ public partial class FilesView : UserControl
         FileConfirm.Clear();
     }
 
-    // ----- Choosing a file -----
+    // ----- Encrypt / decrypt -----
 
-    private void ChooseButton_Click(object sender, RoutedEventArgs e)
+    private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Choose a file", CheckFileExists = true };
-        if (dialog.ShowDialog() == true) Vm?.SetFile(dialog.FileName);
+        var dialog = new OpenFileDialog { Title = "Choose files to encrypt or decrypt", CheckFileExists = true, Multiselect = true };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) Vm?.AddFiles(dialog.FileNames);
     }
 
     private void Card_DragOver(object sender, DragEventArgs e)
@@ -57,14 +57,12 @@ public partial class FilesView : UserControl
         e.Handled = true;
     }
 
-    private void Card_Drop(object sender, DragEventArgs e)
+    private void Files_Drop(object sender, DragEventArgs e)
     {
         if (Vm is null || Vm.IsBusy) return;
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
-            Vm.SetFile(files[0]);
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths) Vm.AddFiles(paths);
+        e.Handled = true;
     }
-
-    // ----- Password and running -----
 
     private void FilePassword_PasswordChanged(object? sender, EventArgs e)
         => Vm?.UpdateStrength(FilePassword.Password);
@@ -75,22 +73,9 @@ public partial class FilesView : UserControl
 
     private async Task RunAsync()
     {
-        if (Vm is null) return;
-
-        bool ok = await Vm.RunAsync(FilePassword.Password, FileConfirm.Password, ConfirmOverwrite);
-        if (ok) ClearPasswords();
-    }
-
-    private static bool ConfirmOverwrite(string path)
-    {
-        return Dialogs.Ask($"\"{Path.GetFileName(path)}\" already exists. Replace it?", "File already exists",
-            MessageBoxImage.Warning);
-    }
-
-    private void ClearButton_Click(object sender, RoutedEventArgs e)
-    {
-        Vm?.ClearFile();
-        ClearPasswords();
+        if (Vm is null || !Vm.CanRun) return;
+        await Vm.RunAsync(FilePassword.Password, FileConfirm.Password);
+        ClearPasswords(); // never leave a password in the boxes after a run
     }
 
     private void ShowInFolder_Click(object sender, RoutedEventArgs e)
@@ -98,5 +83,26 @@ public partial class FilesView : UserControl
         string? path = Vm?.ResultPath;
         if (path is null || !File.Exists(path)) return;
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    }
+
+    // ----- Shred -----
+
+    private void ShredChooseFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Choose files to shred", CheckFileExists = true, Multiselect = true };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) Vm?.Shred.AddPaths(dialog.FileNames);
+    }
+
+    private void ShredChooseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        string? folder = Dialogs.AskFolder("Choose a folder to shred (everything inside it)");
+        if (folder is not null) Vm?.Shred.AddPaths(new[] { folder });
+    }
+
+    private void Shred_Drop(object sender, DragEventArgs e)
+    {
+        if (Vm is null || Vm.Shred.IsBusy) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths) Vm.Shred.AddPaths(paths);
+        e.Handled = true;
     }
 }

@@ -39,7 +39,32 @@
                                    Text="I understand that if I forget my master password, my saved passwords are lost for good."/>
                     </CheckBox>
 
+                    <!-- Optional second factor: a key file -->
+                    <CheckBox Margin="0,20,0,0" IsChecked="{Binding UseKeyFile, Mode=TwoWay}">
+                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"
+                                   Text="Also require a key file (optional, extra protection)"/>
+                    </CheckBox>
+                    <Border Style="{StaticResource Card}" Margin="0,10,0,0" Padding="16"
+                            Visibility="{Binding UseKeyFile, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource MutedText}" FontSize="13"
+                                       Text="A key file is a second key: the vault will only open with your master password AND this file. Keep it on a USB stick or another safe place, and make a copy. Aegis can make a new one for you, or you can use any file that will never change."/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button Content="Create a new key file…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                        Click="SetupCreateKeyFile_Click"/>
+                                <Button Content="Use an existing file…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                        Click="SetupChooseKeyFile_Click"/>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding SetupKeyFileName}" Foreground="{StaticResource TextBrush}" FontSize="13"/>
+                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding KeyFileAcknowledged, Mode=TwoWay}">
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"
+                                           Text="I understand that if I lose or change this key file, my vault cannot be opened by anyone, even with the right master password."/>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}"/>
+                    <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusText}"/>
 
                     <Button Content="Create vault" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
                             Margin="0,20,0,0" Click="CreateButton_Click"
@@ -59,19 +84,61 @@
             <TextBlock Text="Credential Vault" Style="{StaticResource TitleText}"/>
             <TextBlock Text="Your vault is locked." Style="{StaticResource MutedText}" Margin="0,6,0,24"/>
 
-            <Border Style="{StaticResource Card}">
+            <!-- Blocked for good after too many wrong tries -->
+            <Border Style="{StaticResource Card}" BorderBrush="{StaticResource DangerBrush}"
+                    Visibility="{Binding IsBlocked, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{StaticResource DangerBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock Text="Vault blocked" Foreground="{StaticResource DangerBrush}" FontSize="18" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding LockoutText}" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
+                    <Button Content="Erase vault and start over…" Style="{StaticResource DangerButton}" HorizontalAlignment="Left"
+                            Margin="0,20,0,0" Click="EraseVault_Click" IsEnabled="{Binding IsNotBusy}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Visibility="{Binding CanTypePassword, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <TextBlock Text="Master password" Style="{StaticResource FieldLabel}" Margin="0,0,0,6"/>
                     <local:RevealPasswordBox x:Name="UnlockPassword" EnterPressed="UnlockPassword_EnterPressed"/>
 
+                    <!-- Only for vaults that use a key file -->
+                    <StackPanel Visibility="{Binding RequiresKeyFile, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Key file" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
+                        <DockPanel LastChildFill="True">
+                            <Button DockPanel.Dock="Right" Content="Choose…" Style="{StaticResource SecondaryButton}"
+                                    Margin="10,0,0,0" Click="UnlockChooseKeyFile_Click"/>
+                            <TextBlock Text="{Binding UnlockKeyFileName}" Foreground="{StaticResource TextBrush}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </StackPanel>
+
                     <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}"/>
                     <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusText}"/>
 
+                    <!-- Wrong tries: icon + words, never colour alone -->
+                    <DockPanel Margin="0,10,0,0" LastChildFill="True"
+                               Visibility="{Binding LockoutText, Converter={StaticResource NotEmptyToVis}}">
+                        <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                   Foreground="#F2B84B" Margin="0,2,8,0" VerticalAlignment="Top"/>
+                        <TextBlock Text="{Binding LockoutText}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" FontSize="13"/>
+                    </DockPanel>
+
                     <Button Content="Unlock" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
                             Margin="0,20,0,0" Click="UnlockButton_Click"
-                            IsEnabled="{Binding IsNotBusy}"/>
+                            IsEnabled="{Binding CanTryUnlock}"/>
+
+                    <Button Content="Forgot your master password?" Style="{StaticResource LinkButton}" Margin="0,20,0,0"
+                            Click="EraseVault_Click" IsEnabled="{Binding IsNotBusy}"/>
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"
+                               Text="There is no way to get it back. You can erase this vault and start a new one."/>
                 </StackPanel>
             </Border>
+
+            <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="4,14,0,0"
+                       Text="Wrong tries are limited to stop someone guessing at this PC. If someone copies the vault file, a strong master password is what keeps it safe."/>
         </StackPanel>
         </Grid>
 
@@ -79,20 +146,67 @@
         <Grid Visibility="{Binding IsUnlocked, Converter={StaticResource BoolToVis}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
+
+            <!-- Vault options: key file, encrypted copy, erase -->
+            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,24"
+                    Visibility="{Binding ShowOptions, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="Vault options" Style="{StaticResource SectionHeading}"/>
+
+                    <TextBlock Text="Key file" Style="{StaticResource FieldLabel}"/>
+                    <TextBlock Text="{Binding KeyFileStatus}" Style="{StaticResource MutedText}" FontSize="13"/>
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"
+                               Text="Adding or removing a key file does not change your master password. You need to type the master password again to do it."/>
+
+                    <TextBlock Text="Master password" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                    <local:RevealPasswordBox x:Name="OptionsPassword"/>
+
+                    <StackPanel Visibility="{Binding RequiresKeyFile, Converter={StaticResource InverseBoolToVis}}">
+                        <CheckBox Margin="0,12,0,0" IsChecked="{Binding KeyFileAcknowledged, Mode=TwoWay}">
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"
+                                       Text="I understand that if I lose or change the key file, my vault cannot be opened by anyone, even with the right master password."/>
+                        </CheckBox>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="Create a new key file and add it…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                    Click="AddNewKeyFile_Click" IsEnabled="{Binding IsNotBusy}"/>
+                            <Button Content="Use an existing file as key file…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                    Click="AddExistingKeyFile_Click" IsEnabled="{Binding IsNotBusy}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <Button Content="Remove key file…" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,8"
+                            Click="RemoveKeyFile_Click" IsEnabled="{Binding IsNotBusy}"
+                            Visibility="{Binding RequiresKeyFile, Converter={StaticResource BoolToVis}}"/>
+
+                    <TextBlock Text="{Binding OptionsError}" Style="{StaticResource ErrorText}"/>
+                    <TextBlock Text="{Binding OptionsMessage}" Style="{StaticResource StatusText}"/>
+
+                    <TextBlock Text="Copy and erase" Style="{StaticResource FieldLabel}" Margin="0,20,0,6"/>
+                    <WrapPanel>
+                        <Button Content="Save an encrypted copy…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                Click="SaveCopy_Click"/>
+                        <Button Content="Erase vault and start over…" Style="{StaticResource DangerButton}" Margin="0,0,8,8"
+                                Click="EraseVault_Click" IsEnabled="{Binding IsNotBusy}"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="12"
+                               Text="An encrypted copy is the vault file as it is: it still needs your master password (and key file) to open, so it is safe to keep on a USB stick."/>
+                </StackPanel>
+            </Border>
 
             <DockPanel Grid.Row="0" Margin="0,0,0,24" LastChildFill="False">
                 <Button DockPanel.Dock="Right" Content="Lock vault" Style="{StaticResource SecondaryButton}"
                         Command="{Binding LockCommand}"/>
+                <Button DockPanel.Dock="Right" Content="Vault options" Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,10,0" Click="ToggleOptions_Click"/>
                 <StackPanel DockPanel.Dock="Left">
                     <TextBlock Text="Credential Vault" Style="{StaticResource TitleText}"/>
-                    <TextBlock Text="Unlocked. It locks automatically after 5 minutes of inactivity."
-                               Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+                    <TextBlock Text="{Binding AutoLockText}" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
                 </StackPanel>
             </DockPanel>
 
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="300"/>
                     <ColumnDefinition Width="20"/>

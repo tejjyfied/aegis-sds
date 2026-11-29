@@ -44,6 +44,11 @@ public sealed class SettingItemViewModel : ViewModelBase
         _showAdvanced = showAdvanced;
         _status = status;
         ToggleCommand = new RelayCommand(_ => Apply(!IsOn));
+        ChooseFolderCommand = new RelayCommand(_ =>
+        {
+            string? folder = Dialogs.AskFolder(Title);
+            if (folder is not null) Apply(folder);
+        });
         ResetCommand = new RelayCommand(_ => { _settings.Reset(Definition.Id); Refresh(); });
     }
 
@@ -53,6 +58,9 @@ public sealed class SettingItemViewModel : ViewModelBase
     public string Note => Definition.Note ?? "";
     public bool IsToggle => Definition.Kind == SettingKind.Toggle;
     public bool IsChoice => Definition.Kind == SettingKind.Choice;
+    public bool IsFolder => Definition.Kind == SettingKind.Text && Definition.IsFolder;
+    public string ValueText => Definition.Describe(_settings.GetValue(Definition.Id));
+    public RelayCommand ChooseFolderCommand { get; }
 
     public bool IsOn => _settings.GetValue(Definition.Id) is true;
     public string ToggleText => IsOn ? "On" : "Off";
@@ -106,6 +114,7 @@ public sealed class SettingItemViewModel : ViewModelBase
         Raise(nameof(ToggleText));
         Raise(nameof(IsModified));
         Raise(nameof(Options));
+        Raise(nameof(ValueText));
     }
 }
 
@@ -147,6 +156,8 @@ public sealed class SettingsViewModel : ViewModelBase
     private bool _onlyChanged;
     private string _status = "";
     private string _keyMessage = "";
+    private VaultViewModel? _vault;
+    private RelayCommand? _eraseVault;
 
     public SettingsViewModel(AppServices app)
     {
@@ -227,6 +238,35 @@ public sealed class SettingsViewModel : ViewModelBase
     public RelayCommand ImportCommand { get; }
     public RelayCommand ResetAllCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
+
+    // ----- Vault -----
+
+    /// <summary>Set by the main window: the vault page's erase flow and its one-line status.</summary>
+    public VaultViewModel? Vault
+    {
+        get => _vault;
+        set
+        {
+            _vault = value;
+            if (_vault is not null)
+                _vault.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(VaultViewModel.Summary)) Raise(nameof(VaultSummary)); };
+            Raise(nameof(VaultSummary));
+        }
+    }
+
+    public string VaultSummary => _vault?.Summary ?? "";
+
+    public RelayCommand EraseVaultCommand => _eraseVault ??= new RelayCommand(async _ =>
+    {
+        if (_vault is null) return;
+        if (_vault.IsSetup)
+        {
+            StatusMessage = "There is no vault to erase.";
+            return;
+        }
+        await _vault.EraseVaultAsync();
+        Raise(nameof(VaultSummary));
+    });
 
     // ----- VirusTotal key -----
 

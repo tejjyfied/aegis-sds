@@ -90,15 +90,43 @@ public static class CryptoEngine
     // the first 32 are the encryption key, the last 32 are the MAC key.
 
     private static readonly byte[] Magic = "AEGS"u8.ToArray();
-    private const byte FormatVersion = 1;
+    private const byte FormatVersion1 = 1;
+    private const byte FormatVersion2 = 2;
     private const int IvSize = 16;
     private const int MacSize = 32;
     private const int HeaderSize = 4 + 1 + 4 + SaltSize + IvSize; // 41
 
+    /// <summary>The .aegis format written now.</summary>
+    public const int CurrentFileFormat = FormatVersion2;
+
+    // Format 2 starts the encrypted data with a small metadata record: "AMD1", a 4-byte length, then UTF-8 JSON.
+    private static readonly byte[] MetadataMagic = "AMD1"u8.ToArray();
+    private const int MaxMetadataLength = 16 * 1024;
+
+    /// <summary>What a container says about itself once decrypted.</summary>
+    public sealed record ContainerInfo(int Version, string? OriginalName);
+
+    /// <summary>
+    /// .aegis container:
+    ///   "AEGS" | version (1 byte) | iterations (int32) | salt (16) | IV (16) | AES-256-CBC ciphertext | HMAC-SHA256 (32)
+    /// The HMAC covers everything before it (header included), with a separate key, and is checked before decrypting.
+    /// Format 2 (current) puts a metadata record holding the original file name at the start of the plaintext, so the
+    /// name is encrypted too and the .aegis file itself can have a neutral name. Format 1 files still open.
+    /// </summary>
     public static void EncryptFile(Stream input, Stream output, string password, int iterations = DefaultIterations)
+        => EncryptFile(input, output, password, iterations, originalName: null);
+
+    public static void EncryptFile(Stream input, Stream output, string password, int iterations, string? originalName,
+        IProgress<long>? progress = null, CancellationToken cancel = default)
+        => EncryptFile(input, output, password, iterations, originalName, progress, cancel, FormatVersion2);
+
+    /// <summary>Format 1 is only written by tests, to prove old files still open.</summary>
+    internal static void EncryptFile(Stream input, Stream output, string password, int iterations, string? originalName,
+        IProgress<long>? progress, CancellationToken cancel, byte formatVersion)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
+        if (formatVersion is not (FormatVersion1 or FormatVersion2)) throw new ArgumentOutOfRangeException(nameof(formatVersion));
 
         byte[] salt = GenerateSalt();
         byte[] iv = RandomNumberGenerator.GetBytes(IvSize);
@@ -110,7 +138,7 @@ public static class CryptoEngine
         {
             byte[] header = new byte[HeaderSize];
             Buffer.BlockCopy(Magic, 0, header, 0, 4);
-            header[4] = FormatVersion;
+            header[4] = formatVersion;
             BitConverter.TryWriteBytes(header.AsSpan(5, 4), iterations);
             Buffer.BlockCopy(salt, 0, header, 9, SaltSize);
             Buffer.BlockCopy(iv, 0, header, 9 + SaltSize, IvSize);
@@ -129,7 +157,18 @@ public static class CryptoEngine
             using (var hashing = new HashingWriteStream(output, hmac))
             using (var cs = new CryptoStream(hashing, encryptor, CryptoStreamMode.Write, leaveOpen: true))
             {
-                input.CopyTo(cs);
+                if (formatVersion >= FormatVersion2) cs.Write(BuildMetadata(originalName));
+
+                byte[] buffer = new byte[81920];
+                long done = 0;
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    cs.Write(buffer, 0, read);
+                    done += read;
+                    progress?.Report(done);
+                }
                 cs.FlushFinalBlock();
             }
 
@@ -149,7 +188,11 @@ public static class CryptoEngine
     /// A wrong password and a modified file are deliberately indistinguishable.
     /// </summary>
     /// <exception cref="InvalidDataException">Not an Aegis container, wrong password, or modified file.</exception>
-    public static void DecryptFile(Stream input, Stream output, string password)
+    public static ContainerInfo DecryptFile(Stream input, Stream output, string password)
+        => DecryptFile(input, output, password, null, default);
+
+    public static ContainerInfo DecryptFile(Stream input, Stream output, string password,
+        IProgress<long>? progress, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
@@ -163,8 +206,9 @@ public static class CryptoEngine
         input.Position = 0;
         input.ReadExactly(header);
 
-        if (!header.AsSpan(0, 4).SequenceEqual(Magic) || header[4] != FormatVersion)
+        if (!header.AsSpan(0, 4).SequenceEqual(Magic) || header[4] is not (FormatVersion1 or FormatVersion2))
             throw new InvalidDataException("Not an Aegis container, or unsupported version.");
+        byte version = header[4];
 
         int iterations = BitConverter.ToInt32(header, 5);
         if (iterations < MinIterations || iterations > MaxIterations)
@@ -192,10 +236,12 @@ public static class CryptoEngine
                 long remaining = total - MacSize;
                 while (remaining > 0)
                 {
+                    cancel.ThrowIfCancellationRequested();
                     int read = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                     if (read == 0) throw new InvalidDataException("Unexpected end of file.");
                     hmac.AppendData(buffer, 0, read);
                     remaining -= read;
+                    progress?.Report((total - MacSize - remaining) / 2);
                 }
                 input.ReadExactly(storedMac);
 
@@ -211,19 +257,30 @@ public static class CryptoEngine
             aes.Padding = PaddingMode.PKCS7;
 
             input.Position = HeaderSize;
-            using var decryptor = aes.CreateDecryptor();
-            using var cs = new CryptoStream(output, decryptor, CryptoStreamMode.Write, leaveOpen: true);
-            byte[] buf = new byte[81920];
-            long left = cipherLength;
-            while (left > 0)
+            var splitter = version >= FormatVersion2 ? new MetadataSplitStream(output) : null;
+            Stream target = (Stream?)splitter ?? output;
+
+            using (var decryptor = aes.CreateDecryptor())
+            using (var cs = new CryptoStream(target, decryptor, CryptoStreamMode.Write, leaveOpen: true))
             {
-                int read = input.Read(buf, 0, (int)Math.Min(buf.Length, left));
-                if (read == 0) throw new InvalidDataException("Unexpected end of file.");
-                cs.Write(buf, 0, read);
-                left -= read;
+                byte[] buf = new byte[81920];
+                long left = cipherLength;
+                while (left > 0)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    int read = input.Read(buf, 0, (int)Math.Min(buf.Length, left));
+                    if (read == 0) throw new InvalidDataException("Unexpected end of file.");
+                    cs.Write(buf, 0, read);
+                    left -= read;
+                    progress?.Report((total - MacSize) / 2 + (cipherLength - left) / 2);
+                }
+                cs.FlushFinalBlock();
             }
-            cs.FlushFinalBlock();
             output.Flush();
+
+            if (splitter is null) return new ContainerInfo(FormatVersion1, null);
+            if (!splitter.Complete) throw new InvalidDataException("Container is corrupted.");
+            return new ContainerInfo(FormatVersion2, splitter.OriginalName);
         }
         finally
         {
@@ -231,6 +288,85 @@ public static class CryptoEngine
             CryptographicOperations.ZeroMemory(encKey);
             CryptographicOperations.ZeroMemory(macKey);
         }
+    }
+
+    private static byte[] BuildMetadata(string? originalName)
+    {
+        var json = new System.Text.Json.Nodes.JsonObject();
+        if (!string.IsNullOrEmpty(originalName)) json["name"] = originalName;
+        byte[] body = System.Text.Encoding.UTF8.GetBytes(json.ToJsonString());
+        if (body.Length > MaxMetadataLength) throw new ArgumentException("The file name is too long.", nameof(originalName));
+
+        byte[] block = new byte[4 + 4 + body.Length];
+        MetadataMagic.CopyTo(block, 0);
+        BitConverter.TryWriteBytes(block.AsSpan(4, 4), body.Length);
+        body.CopyTo(block, 8);
+        return block;
+    }
+
+    /// <summary>Reads the metadata record from the start of the plaintext, then passes the rest through.</summary>
+    private sealed class MetadataSplitStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly MemoryStream _head = new();
+        private int _needed = 8;
+        private bool _lengthKnown;
+
+        public MetadataSplitStream(Stream inner) => _inner = inner;
+
+        public bool Complete { get; private set; }
+        public string? OriginalName { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> data)
+        {
+            while (!Complete && data.Length > 0)
+            {
+                int take = Math.Min(_needed - (int)_head.Length, data.Length);
+                _head.Write(data[..take]);
+                data = data[take..];
+                if (_head.Length < _needed) return;
+
+                byte[] head = _head.ToArray();
+                if (!_lengthKnown)
+                {
+                    if (!head.AsSpan(0, 4).SequenceEqual(MetadataMagic)) throw new InvalidDataException("Container is corrupted.");
+                    int length = BitConverter.ToInt32(head, 4);
+                    if (length < 0 || length > MaxMetadataLength) throw new InvalidDataException("Container is corrupted.");
+                    _lengthKnown = true;
+                    _needed = 8 + length;
+                    if (length > 0) continue;
+                }
+                Parse(head.AsSpan(8));
+                Complete = true;
+            }
+            if (data.Length > 0) _inner.Write(data);
+        }
+
+        private void Parse(ReadOnlySpan<byte> json)
+        {
+            if (json.Length == 0) return;
+            try
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(json));
+                OriginalName = node?["name"]?.GetValue<string>();
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+            {
+                OriginalName = null; // authenticated but unreadable: fall back to the .aegis name
+            }
+        }
+
+        public override void Flush() => _inner.Flush();
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     private static void RequireKey(byte[] key)

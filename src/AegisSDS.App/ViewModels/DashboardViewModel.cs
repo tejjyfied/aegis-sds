@@ -219,7 +219,7 @@ public sealed class DashboardViewModel : ViewModelBase
         _ => _vault.Entries.Count == 1 ? "Unlocked, 1 saved login" : $"Unlocked, {_vault.Entries.Count} saved logins",
     };
 
-    public string FilesStatus => "Ready. Choose any file to lock or open it.";
+    public string FilesStatus => "Ready. Lock or open one or more files, or shred files you no longer need.";
 
     public string ScannerStatus => _app.ApiKeys.HasKey
         ? "Ready. Check any file for malware."

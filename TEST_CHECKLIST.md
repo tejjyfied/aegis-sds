@@ -7,7 +7,7 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 ## Automated tests
 | ID | Steps | Expected | Type |
 |---|---|---|---|
-| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301) 📷 | Unit |
+| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400) 📷 | Unit |
 
 ## Settings (Phase 1)
 | ID | Steps | Expected | Type |
@@ -48,3 +48,68 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 | AL-11 | Lock Windows (Win+L) with the vault unlocked, sign back in | Vault is locked; log "Vault locked because Windows was locked or went to sleep" | Security |
 | AL-12 | Run a Dashboard scan | "scan started" and "scan finished: score N" rows | System |
 | AL-13 | Dashboard → Your modules | Lists Activity Log (events today) and Settings (changed count) | Usability |
+
+## Credential Vault: lockout, erase, key file (Phase 2)
+Tip: to try the lockout quickly, use a throw-away vault. You can always erase it afterwards.
+
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| CV-01 | Existing vault from Phase 1: unlock it | Opens normally; Activity Log "The vault was upgraded to the new format… A copy of the old file was kept"; `vault.v1-backup-….db` appears in the data folder | Integration |
+| CV-02 | Lock, unlock again | No second upgrade message; entries all there | Integration |
+| CV-03 | Locked: enter 2 wrong passwords | "2 wrong tries so far. 3 more before you have to wait." with a warning icon 📷 | Usability |
+| CV-04 | Enter wrong passwords until the 5th | Unlock button disabled, countdown "try again in 30 seconds (at hh:mm:ss)", "Forgot your master password?" still visible 📷 | Security |
+| CV-05 | Close and reopen Aegis SDS during the wait | Still waiting (count kept) | Security |
+| CV-06 | During a wait, set the Windows clock back an hour, reopen the vault page | Still waiting; the wait does not get shorter | Security |
+| CV-07 | Right password after a wait | Unlocks; count reset (lock again: no "wrong tries" text) | System |
+| CV-08 | 10 wrong tries in a row | "Vault blocked" card, password box gone; log `vault.lockout.blocked` (Security) 📷 | Security |
+| CV-09 | Restart the app when blocked | Still blocked | Security |
+| CV-10 | "Forgot your master password?" → Erase window | Lists what is destroyed and kept; Cancel focused; red button disabled 📷 | Usability |
+| CV-11 | In the erase window press Enter, or Esc | Window closes, nothing deleted; log `vault.erase.cancelled` | Security |
+| CV-12 | Type `erase my vault` (lower case) | Red button stays disabled | Security |
+| CV-13 | Type `ERASE MY VAULT`, click Erase | Setup screen with "The vault was erased…"; `vault.db` gone from the data folder; log `vault.erased` (Warning); Settings and Activity Log still there 📷 | System |
+| CV-14 | Unlocked vault → Vault options → Erase | First asks to save an encrypted copy; Yes → save dialog; then the erase window | Usability |
+| CV-15 | Settings → Vault safety | Shows the vault status; "Erase vault and start over…" opens the same erase window | System |
+| CV-16 | Create a vault with "Also require a key file" → Create a new key file | `.aegiskey` file created; Create vault refuses until the key-file box is ticked 📷 | Usability |
+| CV-17 | Lock; unlock with password only | "This vault also needs its key file. Choose it below." (does not count as a wrong try) | Security |
+| CV-18 | Unlock with the right password and a different file | "Wrong master password or key file." and counts as a wrong try | Security |
+| CV-19 | Unlock with password + right key file | Opens | System |
+| CV-20 | Open the key file in Notepad, add a space, save, try to unlock | Wrong password or key file (an edited key file no longer works) | Security |
+| CV-21 | Vault without key file → Vault options → add a key file with the wrong master password | "Wrong master password. Nothing was changed."; log Security row | Security |
+| CV-22 | Add a key file with the right password; lock; unlock | Now needs the key file; master password unchanged | System |
+| CV-23 | Remove key file (right password + current key file) | Back to password only | System |
+| CV-24 | Vault options → Save an encrypted copy, then open the copy in Notepad | Unreadable (encrypted); log `vault.copy.saved` with the file name only | Security |
+| CV-25 | Encrypt a test file, then try to decrypt it 4 times with wrong passwords | From the 4th try: "Several wrong passwords in a row. Waiting 2 seconds…" | Security |
+| CV-26 | Settings (Advanced) → "Block the vault after" → 20 | "Less safe" confirmation; the setting note mentions the sabotage risk | Usability |
+
+## File Encryption and Shredding (Phase 3)
+Use a test folder such as `C:\AegisTest` with some copies of documents. Never test shredding on real files.
+
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| FE-01 | Drag 3 normal files into "Encrypt or decrypt" | List with names and sizes; button "Encrypt 3 files" 📷 | Usability |
+| FE-02 | Add one `.aegis` file to that list | "This list has both .aegis files and normal files…"; Encrypt button hidden | Usability |
+| FE-03 | Encrypt 3 files with a strong password | Progress "Encrypting and checking 1 of 3…"; each row "Encrypted and checked. Saved as …" ✓; "What about the original?" window with Keep focused 📷 | System |
+| FE-04 | In that window press Enter | Originals kept; message says anyone can still read them; log `file.original.kept` | Usability |
+| FE-05 | Repeat, choose "Move to the Recycle Bin" | Originals in the Recycle Bin and restorable; log `file.original.recycled` | System |
+| FE-06 | Repeat, choose "Shred…" | Shred confirmation (type SHRED for several); after confirming, originals gone; results in the Shred section | System |
+| FE-07 | Settings → Files → After encrypting → "Keep it"; encrypt a file | No question asked | System |
+| FE-08 | Tick "Hide file names", encrypt `Payroll.xlsx` | Output `Encrypted file <date> 1.aegis`; opening it in Notepad does not show "Payroll" 📷 | Security |
+| FE-09 | Decrypt that file (with the original deleted) | Restored as `Payroll.xlsx` | System |
+| FE-10 | Encrypt `a.txt` when `a.txt.aegis` already exists | New file `a (2).txt.aegis`; the old one untouched | System |
+| FE-11 | Decrypt 3 files where one has a different password | 2 decrypted ✓, 1 Security row "Wrong password, or the file was changed"; summary "2 of 3…" | System |
+| FE-12 | Decrypt a `.aegis` file made with the Phase 1/2 version | Opens normally (format 1 still supported) | Integration |
+| FE-13 | Open a `.aegis` file in a hex editor, change one byte, decrypt | "Wrong password, or the file was changed" (tamper detected), Security log row | Security |
+| FE-14 | Encrypt a 1 GB file and click Cancel half way | "Cancelled. Nothing was written."; no `.aegis` or `.tmp` file left; original untouched | System |
+| FE-15 | Time encrypting a 1 GB file (for Chapter 6) | Note the time; it includes the automatic check | Performance |
+| SH-01 | Shred area → Choose files… → 1 test file | Storage note for that drive (e.g. "This is an SSD…") 📷 | Usability |
+| SH-02 | "Why best-effort?" | Explanation of wear levelling, cloud versions, shadow copies; "encrypt first" | Usability |
+| SH-03 | Shred permanently… (one file) | Confirmation with name, size, "does not go to the Recycle Bin and cannot be undone"; Cancel focused; red button disabled until the box is ticked 📷 | Security |
+| SH-04 | Press Enter in the confirmation | Cancelled, nothing changed; log `file.shred.cancelled` | Security |
+| SH-05 | Tick, Shred | File gone (not in the Recycle Bin); result ✓ "Shredded."; log `file.shredded` with the name only | System |
+| SH-06 | Choose a folder with subfolders | Confirmation shows counts, size and the first 10 names; must type SHRED; afterwards the folder is gone 📷 | System |
+| SH-07 | Open a test file in Word, shred it | "The file is open in another program"; close Word → "Try the files that were in use again" works | System |
+| SH-08 | Make a test file read-only, shred it | Shredded | System |
+| SH-09 | Try to shred `C:\Windows`, `C:\Program Files`, `C:\`, your user folder, or `%LOCALAPPDATA%\AegisSDS` | Refused with a plain reason; nothing touched; Warning log row 📷 | Security |
+| SH-10 | Folder containing a shortcut-like link (`mklink /D link C:\SomeFolder` in an admin prompt) | The link is left alone and its target untouched; result note about links | Security |
+| SH-11 | Shred a large folder and click Stop | Current file reported as partly overwritten (damaged, not deleted); the rest "Not started" | System |
+| SH-12 | Settings (Advanced) → Shredding passes → 3 | Confirmation says "overwritten 3 times" | System |

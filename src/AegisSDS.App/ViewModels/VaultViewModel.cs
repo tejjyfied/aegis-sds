@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows.Threading;
 using AegisSDS.App.Services;
 using AegisSDS.Core.Activity;
@@ -19,10 +20,21 @@ public sealed class VaultViewModel : ViewModelBase
     private readonly VaultService _vault;
     private readonly ClipboardService _clipboard;
     private readonly DispatcherTimer _autoLockTimer = new();
+    private readonly DispatcherTimer _lockoutTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private List<VaultEntry> _all = new();
     private bool _refreshing;
-    private int _failedAttempts;
+    private string _lockoutText = "";
+    private bool _blocked;
+    private bool _waiting;
+    private bool _requiresKeyFile;
+    private string _unlockKeyFile = "";
+    private bool _useKeyFile;
+    private string _setupKeyFile = "";
+    private bool _keyFileAcknowledged;
+    private bool _showOptions;
+    private string _optionsMessage = "";
+    private string _optionsError = "";
     private Guid? _editingId;
 
     private VaultState _state;
@@ -42,9 +54,11 @@ public sealed class VaultViewModel : ViewModelBase
     public VaultViewModel(AppServices app)
     {
         _app = app;
-        _vault = new VaultService(app.Paths.VaultFile, app.Settings.Get<int>(SettingIds.KdfIterations));
+        _vault = app.Vault;
         _clipboard = new ClipboardService(() => _app.Settings.Get<int>(SettingIds.ClipboardClearSeconds));
         _state = _vault.Exists() ? VaultState.Locked : VaultState.Setup;
+        _lockoutTimer.Tick += (_, _) => RefreshLockout();
+        RefreshLockedScreen();
 
         _autoLockTimer.Interval = AutoLockAfter;
         _autoLockTimer.Tick += (_, _) => Lock(LockReason.Inactivity);
@@ -74,6 +88,20 @@ public sealed class VaultViewModel : ViewModelBase
             {
                 _vault.NewVaultIterations = _app.Settings.Get<int>(SettingIds.KdfIterations);
             }
+            else if (c.Definition.Id is SettingIds.LockoutBlockAfter or SettingIds.LockoutWaitsAfter or SettingIds.LockoutWaits)
+            {
+                RefreshLockout();
+            }
+        }
+        Raise(nameof(AutoLockText));
+    }
+
+    public string AutoLockText
+    {
+        get
+        {
+            int m = _app.Settings.Get<int>(SettingIds.AutoLockMinutes);
+            return $"Unlocked. It locks automatically after {m} minute{(m == 1 ? "" : "s")} of inactivity.";
         }
     }
 
@@ -100,7 +128,7 @@ public sealed class VaultViewModel : ViewModelBase
     public bool IsBusy
     {
         get => _busy;
-        private set { if (Set(ref _busy, value)) Raise(nameof(IsNotBusy)); }
+        private set { if (Set(ref _busy, value)) { Raise(nameof(IsNotBusy)); Raise(nameof(CanTryUnlock)); } }
     }
     public bool IsNotBusy => !_busy;
 
@@ -109,6 +137,90 @@ public sealed class VaultViewModel : ViewModelBase
 
     /// <summary>Must be ticked before a vault can be created (requirement: user accepts irrecoverability).</summary>
     public bool AcknowledgedIrrecoverable { get => _acknowledged; set => Set(ref _acknowledged, value); }
+
+    // ----- Key file (setup) -----
+
+    /// <summary>"Also require a key file" ticked on the setup screen.</summary>
+    public bool UseKeyFile { get => _useKeyFile; set => Set(ref _useKeyFile, value); }
+
+    public string SetupKeyFile
+    {
+        get => _setupKeyFile;
+        set { if (Set(ref _setupKeyFile, value)) Raise(nameof(SetupKeyFileName)); }
+    }
+
+    public string SetupKeyFileName => _setupKeyFile.Length == 0 ? "No key file chosen yet." : "Key file: " + Path.GetFileName(_setupKeyFile);
+
+    /// <summary>"I understand that losing the key file means losing the vault."</summary>
+    public bool KeyFileAcknowledged { get => _keyFileAcknowledged; set => Set(ref _keyFileAcknowledged, value); }
+
+    /// <summary>Writes a brand-new random key file. Returns an error message, or null.</summary>
+    public string? CreateNewKeyFile(string path)
+    {
+        try
+        {
+            KeyFile.Create(path);
+            _app.Write(ActivityCategory.Vault, "vault.keyfile.created", $"A new key file {_app.LogName(path)} was created.");
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return File.Exists(path)
+                ? "A file with that name already exists. Choose a new name, so an existing file is never replaced."
+                : "The key file could not be created: " + ex.Message;
+        }
+    }
+
+    // ----- Locked screen: key file and lockout -----
+
+    /// <summary>The vault needs its key file as well as the master password.</summary>
+    public bool RequiresKeyFile { get => _requiresKeyFile; private set => Set(ref _requiresKeyFile, value); }
+
+    public string UnlockKeyFile
+    {
+        get => _unlockKeyFile;
+        set { if (Set(ref _unlockKeyFile, value)) Raise(nameof(UnlockKeyFileName)); }
+    }
+
+    public string UnlockKeyFileName => _unlockKeyFile.Length == 0 ? "No key file chosen." : Path.GetFileName(_unlockKeyFile);
+
+    /// <summary>Plain words about wrong tries: how many are left, or when the next try is allowed.</summary>
+    public string LockoutText { get => _lockoutText; private set => Set(ref _lockoutText, value); }
+
+    /// <summary>Blocked for good after too many wrong tries. Only "Erase vault" helps.</summary>
+    public bool IsBlocked
+    {
+        get => _blocked;
+        private set { if (Set(ref _blocked, value)) { Raise(nameof(CanTypePassword)); Raise(nameof(CanTryUnlock)); } }
+    }
+
+    /// <summary>Waiting after wrong tries.</summary>
+    public bool IsWaiting
+    {
+        get => _waiting;
+        private set { if (Set(ref _waiting, value)) Raise(nameof(CanTryUnlock)); }
+    }
+
+    public bool CanTypePassword => !_blocked;
+    public bool CanTryUnlock => !_blocked && !_waiting && !_busy;
+
+    // ----- Unlocked: options -----
+
+    public bool ShowOptions { get => _showOptions; set => Set(ref _showOptions, value); }
+    public string OptionsMessage { get => _optionsMessage; private set => Set(ref _optionsMessage, value); }
+    public string OptionsError { get => _optionsError; private set => Set(ref _optionsError, value); }
+
+    public string KeyFileStatus => RequiresKeyFile
+        ? "This vault needs a key file as well as the master password."
+        : "This vault only needs the master password.";
+
+    /// <summary>One line for the Settings page.</summary>
+    public string Summary => State switch
+    {
+        VaultState.Setup => "No vault yet.",
+        _ when IsBlocked => "Blocked after too many wrong master passwords. It can only be erased.",
+        _ => (State == VaultState.Unlocked ? "Unlocked. " : "Locked. ") + KeyFileStatus,
+    };
 
     /// <summary>Live strength feedback while the master password is typed.</summary>
     public StrengthViewModel SetupStrength { get; } = new();
@@ -179,11 +291,30 @@ public sealed class VaultViewModel : ViewModelBase
             return;
         }
 
+        string? keyFile = null;
+        if (UseKeyFile)
+        {
+            if (_setupKeyFile.Length == 0 || !File.Exists(_setupKeyFile))
+            {
+                ErrorMessage = "Choose or create a key file, or untick \"Also require a key file\".";
+                return;
+            }
+            if (!KeyFileAcknowledged)
+            {
+                ErrorMessage = "Please tick the box to confirm you understand that losing the key file means losing the vault.";
+                return;
+            }
+            keyFile = _setupKeyFile;
+        }
+
         IsBusy = true;
         try
         {
-            await Task.Run(() => _vault.Create(password));
-            _app.Write(ActivityCategory.Vault, "vault.created", "A new password vault was created.", ActivitySeverity.Success);
+            await Task.Run(() => _vault.Create(password, keyFile));
+            _app.Lockout.RecordSuccess();
+            _app.Write(ActivityCategory.Vault, "vault.created",
+                keyFile is null ? "A new password vault was created." : "A new password vault was created, protected by the master password and a key file.",
+                ActivitySeverity.Success);
             EnterUnlocked();
         }
         catch (Exception ex)
@@ -203,27 +334,49 @@ public sealed class VaultViewModel : ViewModelBase
         ErrorMessage = "";
         StatusMessage = "";
 
+        var status = _app.Lockout.Check();
+        if (!status.CanTry)
+        {
+            RefreshLockout();
+            return; // the screen already says why; this does not count as a try
+        }
         if (string.IsNullOrEmpty(password))
         {
             ErrorMessage = "Enter your master password.";
             return;
         }
+        if (RequiresKeyFile && (_unlockKeyFile.Length == 0 || !File.Exists(_unlockKeyFile)))
+        {
+            ErrorMessage = "This vault also needs its key file. Choose it below.";
+            return;
+        }
 
+        string? keyFile = RequiresKeyFile ? _unlockKeyFile : null;
         IsBusy = true;
         try
         {
-            await Task.Run(() => _vault.Unlock(password));
+            await Task.Run(() => _vault.Unlock(password, keyFile));
+            _app.Lockout.RecordSuccess();
             _app.Write(ActivityCategory.Vault, "vault.unlocked", "Vault unlocked.", ActivitySeverity.Success);
+            LogUpgrade();
             EnterUnlocked();
         }
         catch (WrongMasterPasswordException)
         {
-            _failedAttempts++;
-            // Only the count is logged, never anything about what was typed.
-            _app.Write(ActivityCategory.Vault, "vault.unlock.failed",
-                $"Wrong master password entered (attempt {_failedAttempts} in a row).", ActivitySeverity.Security);
-            await Task.Delay(Math.Min(_failedAttempts * 500, 5000)); // slows down repeated guessing
-            ErrorMessage = "Incorrect master password.";
+            OnWrongPassword();
+        }
+        catch (KeyFileRequiredException)
+        {
+            RequiresKeyFile = true;
+            ErrorMessage = "This vault also needs its key file. Choose it below.";
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            ErrorMessage = "The key file could not be found. Choose it again.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException && keyFile is not null && ex.Message.Contains("key file"))
+        {
+            ErrorMessage = ex.Message;
         }
         catch (Exception ex)
         {
@@ -234,6 +387,250 @@ public sealed class VaultViewModel : ViewModelBase
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    /// <summary>Counts the wrong try, logs it (count only) and updates the screen.</summary>
+    private void OnWrongPassword()
+    {
+        var status = _app.Lockout.RecordFailure();
+        string what = RequiresKeyFile ? "master password or key file" : "master password";
+        _app.Write(ActivityCategory.Vault, "vault.unlock.failed",
+            $"Wrong {what} entered ({status.Failures} wrong {(status.Failures == 1 ? "try" : "tries")} in a row).",
+            ActivitySeverity.Security);
+
+        if (status.Blocked)
+            _app.Write(ActivityCategory.Vault, "vault.lockout.blocked",
+                $"The vault was blocked after {status.Failures} wrong tries in a row. It can now only be erased.",
+                ActivitySeverity.Security);
+        else if (status.Wait > TimeSpan.Zero)
+            _app.Write(ActivityCategory.Vault, "vault.lockout.wait",
+                $"Too many wrong tries: the next try is allowed in {Duration(status.Wait)}.", ActivitySeverity.Security);
+
+        ErrorMessage = RequiresKeyFile ? "Wrong master password or key file." : "Incorrect master password.";
+        RefreshLockout();
+    }
+
+    private void LogUpgrade()
+    {
+        if (_vault.UpgradeBackupPath is not null)
+            _app.Write(ActivityCategory.Vault, "vault.upgraded",
+                "The vault was upgraded to the new format (a random vault key in a password-protected key slot). " +
+                "A copy of the old file was kept first.", ActivitySeverity.Success);
+        else if (_vault.UpgradeError is Exception ex)
+            _app.Write(ActivityCategory.Vault, "vault.upgrade.failed",
+                $"The vault could not be upgraded to the new format ({ex.GetType().Name}). It still works in the old format.",
+                ActivitySeverity.Warning);
+    }
+
+    /// <summary>Updates the wrong-tries text and the countdown. Runs every second while a wait is on.</summary>
+    public void RefreshLockout()
+    {
+        if (State == VaultState.Setup)
+        {
+            _lockoutTimer.Stop();
+            LockoutText = "";
+            IsBlocked = IsWaiting = false;
+            return;
+        }
+
+        var status = _app.Lockout.Check();
+        IsBlocked = status.Blocked;
+        IsWaiting = !status.Blocked && status.Wait > TimeSpan.Zero;
+
+        if (status.Blocked)
+        {
+            LockoutText = $"The vault is blocked because the master password was entered wrongly {status.Failures} times in a row. " +
+                          "Nobody can open it now, including you. The only way forward is to erase it and start a new vault.";
+        }
+        else if (IsWaiting)
+        {
+            DateTime at = status.NextTryUtc!.Value.ToLocalTime();
+            LockoutText = $"Too many wrong tries. You can try again in {Duration(status.Wait)} (at {at:HH:mm:ss}). " +
+                          $"{Plural(status.TriesBeforeBlock, "more wrong try", "more wrong tries")} will block the vault for good.";
+        }
+        else if (status.Failures > 0)
+        {
+            LockoutText = status.TriesBeforeWaits > 0
+                ? $"{Plural(status.Failures, "wrong try", "wrong tries")} so far. {Plural(status.TriesBeforeWaits, "more", "more")} before you have to wait."
+                : $"{Plural(status.TriesBeforeBlock, "more wrong try", "more wrong tries")} will block the vault for good.";
+        }
+        else
+        {
+            LockoutText = "";
+        }
+
+        if (IsWaiting) { if (!_lockoutTimer.IsEnabled) _lockoutTimer.Start(); }
+        else _lockoutTimer.Stop();
+        Raise(nameof(Summary));
+    }
+
+    private void RefreshLockedScreen()
+    {
+        try
+        {
+            RequiresKeyFile = State != VaultState.Setup && _vault.RequiresKeyFile();
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or InvalidDataException)
+        {
+            RequiresKeyFile = false;
+        }
+        RefreshLockout();
+        Raise(nameof(KeyFileStatus));
+        Raise(nameof(Summary));
+    }
+
+    private static string Duration(TimeSpan t) =>
+        t.TotalSeconds < 60 ? $"{Math.Ceiling(t.TotalSeconds)} seconds"
+        : t.TotalMinutes < 60 ? $"{(int)t.TotalMinutes} min {t.Seconds:00} s"
+        : $"{(int)t.TotalHours} h {t.Minutes:00} min";
+
+    private static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
+
+    // ----- Key file (unlocked) -----
+
+    /// <summary>Adds a key file. The master password is asked again. Returns true on success.</summary>
+    public async Task<bool> AddKeyFileAsync(string password, string keyFilePath)
+    {
+        OptionsMessage = OptionsError = "";
+        if (!KeyFileAcknowledged)
+        {
+            OptionsError = "Please tick the box to confirm you understand that losing the key file means losing the vault.";
+            return false;
+        }
+        return await ChangeKeyFileAsync(() => _vault.AddKeyFile(password, keyFilePath),
+            "vault.keyfile.added", "A key file was added. From now on the vault needs the master password and the key file.",
+            "Key file added. Keep it safe and make a copy: without it, the vault cannot be opened.");
+    }
+
+    public async Task<bool> RemoveKeyFileAsync(string password, string currentKeyFilePath) =>
+        await ChangeKeyFileAsync(() => _vault.RemoveKeyFile(password, currentKeyFilePath),
+            "vault.keyfile.removed", "The key file was removed. The vault now only needs the master password.",
+            "Key file removed. The vault now only needs the master password.");
+
+    private async Task<bool> ChangeKeyFileAsync(Action change, string action, string logText, string screenText)
+    {
+        OptionsMessage = OptionsError = "";
+        IsBusy = true;
+        try
+        {
+            await Task.Run(change);
+            _app.Write(ActivityCategory.Vault, action, logText, ActivitySeverity.Success);
+            OptionsMessage = screenText;
+            KeyFileAcknowledged = false;
+            RequiresKeyFile = _vault.RequiresKeyFile();
+            Raise(nameof(KeyFileStatus));
+            Raise(nameof(Summary));
+            return true;
+        }
+        catch (WrongMasterPasswordException)
+        {
+            OptionsError = RequiresKeyFile ? "Wrong master password or key file. Nothing was changed." : "Wrong master password. Nothing was changed.";
+            _app.Write(ActivityCategory.Vault, "vault.keyfile.wrongPassword",
+                "A key file change was refused: wrong master password or key file.", ActivitySeverity.Security);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            OptionsError = "Nothing was changed: " + ex.Message;
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+            Touch();
+        }
+    }
+
+    // ----- Encrypted copy and erase -----
+
+    /// <summary>Copies the vault file as it is (still encrypted, still needs the same password and key file).</summary>
+    public string? SaveEncryptedCopy(string destination)
+    {
+        try
+        {
+            File.Copy(_vault.FilePath, destination, overwrite: true);
+            _app.Write(ActivityCategory.Vault, "vault.copy.saved",
+                $"An encrypted copy of the vault was saved as {_app.LogName(destination)}. It still needs the same master password" +
+                (RequiresKeyFile ? " and key file." : "."), ActivitySeverity.Success);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "The copy could not be saved: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// "Erase vault and start over". Works locked, unlocked, waiting or blocked, and needs no password.
+    /// The confirmation (type ERASE MY VAULT) cannot be turned off.
+    /// </summary>
+    public async Task EraseVaultAsync()
+    {
+        if (State == VaultState.Setup) return;
+
+        if (State == VaultState.Unlocked &&
+            Dialogs.Ask("Before erasing, do you want to save an encrypted copy of your vault? " +
+                        "It would still need your current master password" + (RequiresKeyFile ? " and key file" : "") + " to open.",
+                        "Save a copy first?"))
+        {
+            string? path = Dialogs.AskSavePath("Save an encrypted copy of the vault", "Aegis SDS vault copy (*.db)|*.db",
+                $"AegisSDS-vault-copy-{DateTime.Now:yyyy-MM-dd}.db");
+            if (path is null) return; // they wanted a copy but cancelled: do not go on to erase
+            string? error = SaveEncryptedCopy(path);
+            if (error is not null)
+            {
+                Dialogs.Info(error + "\n\nThe vault was not erased.", "Copy not saved");
+                return;
+            }
+        }
+
+        bool? includeBackups = Dialogs.ConfirmEraseVault(_app.Purger.FindBackups().Count, RequiresKeyFile);
+        if (includeBackups is null)
+        {
+            _app.Write(ActivityCategory.Vault, "vault.erase.cancelled", "Erasing the vault was cancelled. Nothing was deleted.");
+            return;
+        }
+
+        if (State == VaultState.Unlocked) Lock(LockReason.Manual);
+        _lockoutTimer.Stop();
+
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _app.Purger.Purge(includeBackups.Value));
+            _app.Write(ActivityCategory.Vault, "vault.erased",
+                "The vault was erased: every saved password, the vault key and the wrong-try count were destroyed" +
+                (includeBackups.Value ? ", along with backup copies Aegis had made" : "") +
+                ". Settings and the Activity Log were kept.", ActivitySeverity.Warning, ActivityTone.Neutral);
+
+            if (!result.Completed)
+                _app.Write(ActivityCategory.Vault, "vault.erase.incomplete",
+                    $"{result.NotRemoved.Count} vault file(s) were in use and will be removed next time Aegis SDS starts. " +
+                    "The vault key was already destroyed, so they cannot be read.", ActivitySeverity.Error);
+
+            ErrorMessage = "";
+            UnlockKeyFile = "";
+            RequiresKeyFile = false;
+            AcknowledgedIrrecoverable = false;
+            UseKeyFile = false;
+            SetupKeyFile = "";
+            KeyFileAcknowledged = false;
+            State = VaultState.Setup;
+            RefreshLockout();
+            StatusMessage = "The vault was erased. You can create a new one below. Copies or key files you saved elsewhere " +
+                            "were not touched, and they still need the old master password.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ErrorMessage = "The vault could not be fully erased: " + ex.Message + " Close other programs and try again.";
+            _app.Write(ActivityCategory.Vault, "vault.erase.failed",
+                $"Erasing the vault failed ({ex.GetType().Name}).", ActivitySeverity.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+            Raise(nameof(Summary));
         }
     }
 
@@ -265,7 +662,10 @@ public sealed class VaultViewModel : ViewModelBase
 
         ErrorMessage = "";
         StatusMessage = screenText ?? "";
+        ShowOptions = false;
+        OptionsMessage = OptionsError = "";
         State = VaultState.Locked;
+        RefreshLockedScreen();
     }
 
     /// <summary>Call on any user activity so the inactivity timer restarts.</summary>
@@ -278,8 +678,13 @@ public sealed class VaultViewModel : ViewModelBase
 
     private void EnterUnlocked()
     {
-        _failedAttempts = 0;
         ErrorMessage = "";
+        LockoutText = "";
+        _lockoutTimer.Stop();
+        UnlockKeyFile = "";
+        UseKeyFile = false;
+        SetupKeyFile = "";
+        KeyFileAcknowledged = false;
         StatusMessage = "";
         AcknowledgedIrrecoverable = false;
         SetupStrength.Reset();
@@ -288,6 +693,7 @@ public sealed class VaultViewModel : ViewModelBase
         ClearForm();
         ApplyFilter();
         State = VaultState.Unlocked;
+        RefreshLockedScreen();
         _autoLockTimer.Start();
     }
 

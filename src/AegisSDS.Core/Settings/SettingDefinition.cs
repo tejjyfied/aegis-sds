@@ -51,6 +51,12 @@ public sealed record SettingDefinition
     /// <summary>For text: returns a plain error message, or null if the value is fine.</summary>
     public Func<string, string?>? Validate { get; init; }
 
+    /// <summary>For text: the value is a folder, so the Settings page shows "Choose folder…" instead of a text box.</summary>
+    public bool IsFolder { get; init; }
+
+    /// <summary>For text: what an empty value means, for example "Next to each file".</summary>
+    public string? EmptyText { get; init; }
+
     /// <summary>Only shown when "Show advanced settings" is on.</summary>
     public bool AdvancedOnly { get; init; }
 
@@ -68,7 +74,7 @@ public sealed record SettingDefinition
         {
             SettingKind.Toggle => value is true ? "On" : "Off",
             SettingKind.Choice => Options.FirstOrDefault(o => Equals(o.Value, value))?.Label ?? value.ToString() ?? "",
-            _ => value is string s && s.Length == 0 ? "(not set)" : value.ToString() ?? "",
+            _ => value is string s && s.Length == 0 ? (EmptyText ?? "(not set)") : value.ToString() ?? "",
         };
     }
 

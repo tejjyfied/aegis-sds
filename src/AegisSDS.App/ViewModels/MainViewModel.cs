@@ -23,6 +23,7 @@ public sealed class MainViewModel : ViewModelBase
         Settings = new SettingsViewModel(app);
 
         Scanner.FileCheck.OpenSettings = () => Navigate("settings");
+        Settings.Vault = Vault;
 
         _pages = new Dictionary<string, ViewModelBase>
         {

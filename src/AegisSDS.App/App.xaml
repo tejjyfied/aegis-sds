@@ -8,6 +8,8 @@
         <ResourceDictionary>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
             <svc:EqualsConverter x:Key="EqualsConverter"/>
+            <svc:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis"/>
+            <svc:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

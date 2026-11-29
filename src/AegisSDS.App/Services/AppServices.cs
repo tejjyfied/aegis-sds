@@ -3,6 +3,7 @@ using System.Reflection;
 using AegisSDS.Core;
 using AegisSDS.Core.Activity;
 using AegisSDS.Core.Settings;
+using AegisSDS.Core.Vault;
 
 namespace AegisSDS.App.Services;
 
@@ -22,6 +23,28 @@ public sealed class AppServices : IDisposable
         Settings = new SettingsService(paths.SettingsFile);
         Log = new ActivityLog(paths.ActivityLogFile);
         ApiKeys = new ApiKeyService();
+
+        Vault = new VaultService(paths.VaultFile, Settings.Get<int>(SettingIds.KdfIterations));
+        Lockout = new LockoutService(
+            new ILockoutStore[] { new FileLockoutStore(paths.LockoutFile), new VaultFileLockoutStore(Vault) },
+            () => Settings.LockoutPolicy());
+        Purger = new VaultPurger(paths.VaultFile, Lockout);
+
+        // An erase that was interrupted (crash, power cut) is finished before anything else looks at the vault.
+        try
+        {
+            if (Purger.ResumeIfInterrupted() is PurgeResult resumed)
+                Log.Write(ActivityCategory.Vault, "vault.erase.resumed",
+                    resumed.Completed
+                        ? "An unfinished vault erase was completed."
+                        : "An unfinished vault erase could not be completed: some files are in use. It will be tried again.",
+                    resumed.Completed ? ActivitySeverity.Warning : ActivitySeverity.Error);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write(ActivityCategory.Vault, "vault.erase.resumeFailed",
+                $"An unfinished vault erase could not be completed ({ex.GetType().Name}).", ActivitySeverity.Error);
+        }
 
         Log.SetRetention(Settings.Get<int>(SettingIds.LogRetentionDays), Settings.Get<int>(SettingIds.LogMaxRows));
         Settings.Changed += OnSettingsChanged;
@@ -47,6 +70,9 @@ public sealed class AppServices : IDisposable
     public SettingsService Settings { get; }
     public ActivityLog Log { get; }
     public ApiKeyService ApiKeys { get; }
+    public VaultService Vault { get; }
+    public LockoutService Lockout { get; }
+    public VaultPurger Purger { get; }
 
     public static string Version =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0]

@@ -117,6 +117,15 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
 
+                                                    <!-- A folder -->
+                                                    <DockPanel LastChildFill="True" Visibility="{Binding IsFolder, Converter={StaticResource BoolToVis}}">
+                                                        <Button DockPanel.Dock="Right" Content="Choose folder…" Style="{StaticResource SecondaryButton}"
+                                                                Margin="10,0,0,0" Command="{Binding ChooseFolderCommand}"
+                                                                AutomationProperties.Name="{Binding Title, StringFormat='Choose a folder for {0}'}"/>
+                                                        <TextBlock Text="{Binding ValueText}" Foreground="{StaticResource TextBrush}" FontSize="13"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+
                                                     <TextBlock Text="{Binding DefaultText}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"/>
                                                     <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}" FontSize="12" Margin="0,4,0,0"/>
                                                 </StackPanel>
@@ -135,6 +144,18 @@
                        Visibility="{Binding NothingFound, Converter={StaticResource BoolToVis}}"/>
 
             <StackPanel Visibility="{Binding ShowFixedCards, Converter={StaticResource BoolToVis}}">
+
+                <!-- Vault: erase -->
+                <TextBlock Text="Vault safety" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding VaultSummary}" Foreground="{StaticResource TextBrush}" FontSize="14"/>
+                        <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,8,0,0"
+                                   Text="There is no password recovery and no way to change the master password. If you forget it, or think someone else knows it, erase the vault and start a new one. The key file can be added or removed under Vault options on the Credential Vault page."/>
+                        <Button Content="Erase vault and start over…" Style="{StaticResource DangerButton}" HorizontalAlignment="Left"
+                                Margin="0,14,0,0" Command="{Binding EraseVaultCommand}"/>
+                    </StackPanel>
+                </Border>
 
                 <!-- Scanner: the VirusTotal key -->
                 <TextBlock Text="Scanner" Style="{StaticResource SectionHeading}" Margin="4,24,0,10"/>

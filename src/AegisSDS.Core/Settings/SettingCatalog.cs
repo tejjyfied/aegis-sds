@@ -13,6 +13,14 @@ public static class SettingIds
     public const string KdfIterations = "security.kdfIterations";
 
     public const string GeneratorLength = "vault.generatorLength";
+    public const string LockoutWaitsAfter = "vault.lockoutWaitsAfter";
+    public const string LockoutBlockAfter = "vault.lockoutBlockAfter";
+    public const string LockoutWaits = "vault.lockoutWaits";
+
+    public const string AfterEncrypt = "files.afterEncrypt";
+    public const string HideFileNames = "files.hideNames";
+    public const string OutputFolder = "files.outputFolder";
+    public const string ShredPasses = "files.shredPasses";
 
     public const string LogRetentionDays = "log.retentionDays";
     public const string LogMaxRows = "log.maxRows";
@@ -161,6 +169,101 @@ public static class SettingCatalog
             },
         },
 
+        new SettingDefinition
+        {
+            Id = SettingIds.LockoutWaitsAfter, Section = SettingSections.Vault, Title = "Wrong master passwords before waiting",
+            Description = "After this many wrong tries in a row, each further wrong try makes you wait before trying again. " +
+                          "This slows down someone guessing at this PC.",
+            Kind = SettingKind.Choice, Default = 5,
+            Options = new[]
+            {
+                new SettingOption(3, "3 tries"),
+                new SettingOption(5, "5 tries"),
+                new SettingOption(7, "7 tries", OptionTier.Extended,
+                    "Someone at this PC gets more free guesses before having to wait."),
+            },
+            AdvancedOnly = true,
+        },
+        new SettingDefinition
+        {
+            Id = SettingIds.LockoutWaits, Section = SettingSections.Vault, Title = "How long to wait after wrong tries",
+            Description = "The wait grows with each wrong try and never goes over one hour.",
+            Kind = SettingKind.Choice, Default = "standard",
+            Options = new[]
+            {
+                new SettingOption("standard", "30 s, 1 min, 5 min, 15 min, then 1 hour"),
+                new SettingOption("longer", "1 min, 5 min, 15 min, 30 min, then 1 hour"),
+                new SettingOption("shorter", "10 s, 30 s, 1 min, 5 min, then 15 min", OptionTier.Extended,
+                    "Shorter waits let someone at this PC try more passwords in the same time."),
+            },
+            AdvancedOnly = true,
+        },
+        new SettingDefinition
+        {
+            Id = SettingIds.LockoutBlockAfter, Section = SettingSections.Vault, Title = "Block the vault after",
+            Description = "After this many wrong tries in a row the vault is blocked for good. The only way forward is " +
+                          "\"Erase vault and start over\", which deletes every saved password.",
+            Kind = SettingKind.Choice, Default = 10,
+            Options = new[]
+            {
+                new SettingOption(8, "8 wrong tries"),
+                new SettingOption(10, "10 wrong tries"),
+                new SettingOption(15, "15 wrong tries", OptionTier.Extended,
+                    "Someone at this PC can try more passwords before the vault is blocked."),
+                new SettingOption(20, "20 wrong tries", OptionTier.Extended,
+                    "Someone at this PC can try more passwords before the vault is blocked."),
+            },
+            AdvancedOnly = true,
+            Note = "Note: anyone at this PC can also type wrong passwords on purpose to block the vault. Keep the PC locked when you are away.",
+        },
+
+        // ---------- Files ----------
+        new SettingDefinition
+        {
+            Id = SettingIds.AfterEncrypt, Section = SettingSections.Files, Title = "After encrypting, the original file",
+            Description = "Encrypting makes a locked copy. While the readable original is still next to it, anyone can open that. " +
+                          "Aegis always checks the encrypted copy first, and only then does this.",
+            Kind = SettingKind.Choice, Default = "ask",
+            Options = new[]
+            {
+                new SettingOption("ask", "Ask me each time"),
+                new SettingOption("keep", "Keep it"),
+                new SettingOption("recycle", "Move it to the Recycle Bin"),
+                new SettingOption("shred", "Shred it (you still confirm)"),
+            },
+            Note = "The Recycle Bin can be emptied later, but until then the file can be restored from it. Shredding overwrites it first.",
+        },
+        new SettingDefinition
+        {
+            Id = SettingIds.HideFileNames, Section = SettingSections.Files, Title = "Hide file names",
+            Description = "Name encrypted files neutrally, for example \"Encrypted file 2026-11-28 1.aegis\", so the name does not " +
+                          "give away what is inside. The real name is stored inside, encrypted, and comes back when you decrypt.",
+            Kind = SettingKind.Toggle, Default = false,
+        },
+        new SettingDefinition
+        {
+            Id = SettingIds.OutputFolder, Section = SettingSections.Files, Title = "Save encrypted and decrypted files in",
+            Description = "Where new files go. Normally right next to the file you chose.",
+            Kind = SettingKind.Text, Default = "", IsFolder = true, EmptyText = "Next to each file",
+            Validate = v => v.Length == 0 || (Path.IsPathFullyQualified(v) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0)
+                ? null : "Choose a full folder path.",
+            AdvancedOnly = true,
+        },
+        new SettingDefinition
+        {
+            Id = SettingIds.ShredPasses, Section = SettingSections.Files, Title = "Shredding passes",
+            Description = "How many times each file is overwritten with random data before it is deleted. On modern drives one pass " +
+                          "is enough; more passes take longer but add little safety.",
+            Kind = SettingKind.Choice, Default = 1,
+            Options = new[]
+            {
+                new SettingOption(1, "1 pass"),
+                new SettingOption(3, "3 passes (slower)", OptionTier.Extended),
+                new SettingOption(7, "7 passes (much slower)", OptionTier.Extended),
+            },
+            AdvancedOnly = true,
+        },
+
         // ---------- Activity Log ----------
         new SettingDefinition
         {
@@ -218,6 +321,9 @@ public static class SettingCatalog
         [SettingIds.KdfIterations] = 1_000_000,
         [SettingIds.GeneratorLength] = 24,
         [SettingIds.LogRetentionDays] = 365,
+        [SettingIds.LockoutWaitsAfter] = 3,
+        [SettingIds.LockoutWaits] = "longer",
+        [SettingIds.LockoutBlockAfter] = 8,
     };
 
     private static readonly IReadOnlyDictionary<string, object> RelaxedValues = new Dictionary<string, object>
@@ -228,6 +334,9 @@ public static class SettingCatalog
         [SettingIds.KdfIterations] = MinimumIterations,
         [SettingIds.GeneratorLength] = 16,
         [SettingIds.LogRetentionDays] = 30,
+        [SettingIds.LockoutWaitsAfter] = 5,
+        [SettingIds.LockoutWaits] = "standard",
+        [SettingIds.LockoutBlockAfter] = 10,
     };
 
     /// <summary>
@@ -243,8 +352,17 @@ public static class SettingCatalog
 
     public static string PresetDescription(PresetKind preset) => preset switch
     {
-        PresetKind.Stricter => "Locks sooner, clears the clipboard faster, uses longer passwords and keeps a year of history.",
+        PresetKind.Stricter => "Locks sooner, clears the clipboard faster, uses longer passwords, allows fewer wrong passwords and keeps a year of history.",
         PresetKind.Relaxed => "Fewer interruptions: locks after 15 minutes and keeps copied passwords for a minute. Still safe.",
         _ => "The settings we recommend for most people.",
     };
+}
+
+public static class SettingsServiceExtensions
+{
+    /// <summary>The wrong-password rules from the current settings.</summary>
+    public static AegisSDS.Core.Vault.LockoutPolicy LockoutPolicy(this ISettingsService settings) => new(
+        settings.Get<int>(SettingIds.LockoutWaitsAfter),
+        settings.Get<int>(SettingIds.LockoutBlockAfter),
+        AegisSDS.Core.Vault.LockoutPolicy.WaitsByName(settings.Get<string>(SettingIds.LockoutWaits)));
 }
