@@ -9,7 +9,12 @@ public sealed record RecommendedAction(
     FindingStatus Status,
     string Detail,
     string Recommendation,
-    int PointsGain);
+    int PointsGain,
+    string Id = "",
+    Guidance? Guidance = null)
+{
+    public IReadOnlyList<string> Items { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>The overall picture the Security Dashboard shows.</summary>
 public sealed record SecurityPosture(
@@ -46,7 +51,7 @@ public sealed record SecurityPosture(
             }
 
             actions.Add((new RecommendedAction(f.Title, f.Category, f.Status, f.Detail,
-                f.Recommendation ?? "", gain), i));
+                f.Recommendation ?? "", gain, f.Id, f.Guidance) { Items = f.Items }, i));
         }
 
         var ordered = actions
@@ -64,5 +69,14 @@ public sealed record SecurityPosture(
             "Your logins are kept in an encrypted vault on this PC.", null)
         : new ScanFinding("vault", "Passwords", "Password vault", 2, FindingStatus.Warn,
             "No password vault has been created yet, so passwords may be kept in browsers, notes or spreadsheets.",
-            "Open Credential Vault and create one, then move your important logins into it.");
+            "Open Credential Vault and create one, then move your important logins into it.", VaultHelp);
+
+    private static readonly Guidance VaultHelp = new(
+        "Reused or written-down passwords are the most common way small shops lose accounts. One strong master password protecting the rest is much easier to keep safe.",
+        new[]
+        {
+            "Open Credential Vault from the menu on the left.",
+            "Choose a long master password you will remember. There is no way to reset it, so write it down and keep it somewhere safe offline.",
+            "Add your most important logins first: email, banking and your shop's payment or stock systems.",
+        });
 }

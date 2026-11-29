@@ -25,6 +25,7 @@ public sealed class AppPaths
     public string SettingsFile => Path.Combine(DataFolder, "settings.json");
     public string ActivityLogFile => Path.Combine(DataFolder, "activity.db");
     public string LockoutFile => Path.Combine(DataFolder, "lockout.dat");
+    public string DashboardFile => Path.Combine(DataFolder, "dashboard.json");
 
     public void EnsureDataFolder() => Directory.CreateDirectory(DataFolder);
 }

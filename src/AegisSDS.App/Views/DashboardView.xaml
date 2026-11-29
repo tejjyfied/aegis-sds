@@ -1,6 +1,71 @@
 <UserControl x:Class="AegisSDS.App.Views.DashboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <!-- Names Windows reported (ports, programs, folders). Shown as a short list under the detail. -->
+        <DataTemplate x:Key="ItemsTemplate">
+            <ItemsControl ItemsSource="{Binding Items}" Margin="0,6,0,0"
+                          Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='•  {0}'}" Style="{StaticResource MutedText}"
+                                   FontSize="12" Margin="8,1,0,1" FontFamily="Consolas"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+
+        <!-- "Why it matters" and "How to fix it". Every button here only reads, opens a Windows page or copies text. -->
+        <DataTemplate x:Key="HelpTemplate">
+            <StackPanel Margin="0,8,0,0">
+                <WrapPanel>
+                    <Button Style="{StaticResource LinkButton}" Content="{Binding ToggleText}" Margin="0,0,16,0"
+                            Command="{Binding ToggleCommand}"
+                            Visibility="{Binding HasHelp, Converter={StaticResource BoolToVis}}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="{Binding RecheckText}"
+                            Command="{Binding RecheckCommand}"
+                            Visibility="{Binding CanRecheck, Converter={StaticResource BoolToVis}}"
+                            ToolTip="Reads this one setting again, for example after you have changed it in Windows."/>
+                </WrapPanel>
+
+                <Border Margin="0,10,0,0" Padding="14,12" CornerRadius="6" Background="{StaticResource SurfaceHoverBrush}"
+                        Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Why it matters" Foreground="{StaticResource TextBrush}" FontSize="13" FontWeight="SemiBold"
+                                   Visibility="{Binding HasWhy, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="{Binding WhyItMatters}" Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"
+                                   Visibility="{Binding HasWhy, Converter={StaticResource BoolToVis}}"/>
+
+                        <TextBlock Text="How to fix it" Foreground="{StaticResource TextBrush}" FontSize="13" FontWeight="SemiBold"
+                                   Margin="0,12,0,0" Visibility="{Binding HasSteps, Converter={StaticResource BoolToVis}}"/>
+                        <ItemsControl ItemsSource="{Binding Steps}" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource TextBrush}" FontSize="13"
+                                               TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" Content="{Binding LinkLabel}"
+                                    Command="{Binding OpenLinkCommand}"
+                                    Visibility="{Binding HasLink, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Opens the Windows page so you can change it yourself. Aegis SDS changes nothing."/>
+                            <Button Style="{StaticResource SecondaryButton}" Content="Copy PowerShell command"
+                                    Command="{Binding CopyCommand}"
+                                    Visibility="{Binding HasPowerShell, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Copies the command so you can read it and run it yourself. Aegis SDS never runs it."/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding PowerShell}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" Margin="0,8,0,0"
+                                   Visibility="{Binding HasPowerShell, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid HorizontalAlignment="Stretch">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MaxWidth="760"/>
@@ -39,13 +104,17 @@
                     <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}"/>
 
                     <TextBlock Text="{Binding ScannedAtText}" Style="{StaticResource StatusText}" FontSize="12"/>
+                    <TextBlock Text="{Binding LastScanText}" Style="{StaticResource StatusText}" FontSize="12"/>
+                    <TextBlock Text="{Binding ReminderText}" Style="{StaticResource StatusText}" FontSize="13"
+                               Foreground="{StaticResource TextBrush}"/>
+                    <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusText}" FontSize="13"/>
                 </StackPanel>
             </Border>
 
             <!-- Note about checks that could not be read -->
             <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="4,12,0,0"
                        Visibility="{Binding HasUnchecked, Converter={StaticResource BoolToVis}}"
-                       Text="Some checks could not be read, usually because Windows only shows them to administrators. They are left out of the score, not counted against you."/>
+                       Text="Some checks could not be read, usually because Windows only shows them to administrators. They are left out of the score, not counted against you. Items marked Info are for your information and do not change the score."/>
 
             <!-- What to fix first -->
             <TextBlock Text="Fix these first" Style="{StaticResource FieldLabel}" Margin="4,24,0,8"
@@ -72,16 +141,20 @@
                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding PointsText}"
                                                            Foreground="{StaticResource AccentBrush}" FontSize="12"
                                                            FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StatusLabel}" Foreground="{Binding Color}"
+                                                           FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                                 <TextBlock DockPanel.Dock="Left" Text="{Binding Title}"
                                                            Foreground="{StaticResource TextBrush}" FontSize="14" FontWeight="SemiBold"/>
                                             </DockPanel>
                                             <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
                                                        FontSize="13" Margin="0,4,0,0"/>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ItemsTemplate}" Focusable="False"/>
                                             <TextBlock Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap"
                                                        Margin="0,8,0,0">
                                                 <Run FontWeight="SemiBold" Text="What to do: "/>
                                                 <Run Text="{Binding Recommendation, Mode=OneWay}"/>
                                             </TextBlock>
+                                            <ContentControl Content="{Binding Help}" ContentTemplate="{StaticResource HelpTemplate}" Focusable="False"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -141,12 +214,14 @@
                                                         </DockPanel>
                                                         <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
                                                                    FontSize="13" Margin="0,4,0,0"/>
+                                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ItemsTemplate}" Focusable="False"/>
                                                         <TextBlock Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap"
                                                                    Margin="0,8,0,0"
                                                                    Visibility="{Binding HasRecommendation, Converter={StaticResource BoolToVis}}">
                                                             <Run FontWeight="SemiBold" Text="What to do: "/>
                                                             <Run Text="{Binding Recommendation, Mode=OneWay}"/>
                                                         </TextBlock>
+                                                        <ContentControl Content="{Binding Help}" ContentTemplate="{StaticResource HelpTemplate}" Focusable="False"/>
                                                     </StackPanel>
                                                 </Grid>
                                             </Border>

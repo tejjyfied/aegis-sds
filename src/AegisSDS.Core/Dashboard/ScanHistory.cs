@@ -1,0 +1,89 @@
+using System.Text.Json;
+
+namespace AegisSDS.Core.Dashboard;
+
+/// <summary>
+/// Remembers when the Security Dashboard last scanned and what it scored, in dashboard.json.
+/// Only a time and a number. No finding details, names or paths are stored.
+/// </summary>
+public sealed class ScanHistory
+{
+    private readonly string _file;
+
+    public ScanHistory(string file) => _file = file;
+
+    public DateTimeOffset? LastScan { get; private set; }
+    public int? LastScore { get; private set; }
+
+    /// <summary>Reads the file. A missing or damaged file just means "no scan yet". It never throws.</summary>
+    public ScanHistory Load()
+    {
+        LastScan = null;
+        LastScore = null;
+        try
+        {
+            if (!File.Exists(_file)) return this;
+            using var doc = JsonDocument.Parse(File.ReadAllText(_file));
+            var root = doc.RootElement;
+            if (root.TryGetProperty("lastScanUtc", out var t) && t.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(t.GetString(), out var when))
+                LastScan = when;
+            if (root.TryGetProperty("lastScore", out var s) && s.ValueKind == JsonValueKind.Number
+                && s.TryGetInt32(out int score) && score is >= 0 and <= 100)
+                LastScore = score;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Treat as no history. The next scan rewrites the file.
+        }
+        return this;
+    }
+
+    /// <summary>Saves the time and score of a finished scan. Written to a temp file first, then moved in.</summary>
+    public bool Record(DateTimeOffset when, int? score)
+    {
+        LastScan = when;
+        LastScore = score;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            string json = JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["schemaVersion"] = 1,
+                ["lastScanUtc"] = when.ToUniversalTime().ToString("o"),
+                ["lastScore"] = score,
+            }, new JsonSerializerOptions { WriteIndented = true });
+            string temp = _file + ".tmp";
+            File.WriteAllText(temp, json);
+            File.Move(temp, _file, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>The gentle "time to scan again" line. Worked out only when the Dashboard is shown, never on a timer.</summary>
+public static class ScanReminder
+{
+    public const int RemindAfterDays = 7;
+
+    public static string Text(DateTimeOffset? lastScan, DateTimeOffset now)
+    {
+        if (lastScan is null) return "";
+        int days = (int)Math.Floor((now - lastScan.Value).TotalDays);
+        if (days < RemindAfterDays) return "";
+        return $"It has been {days} days since your last scan. Settings can change after updates or new programs, so it is worth scanning again.";
+    }
+
+    public static string LastScanText(DateTimeOffset? lastScan, int? lastScore, DateTimeOffset now)
+    {
+        if (lastScan is null) return "";
+        var local = lastScan.Value.ToLocalTime();
+        int days = (int)Math.Floor((now - lastScan.Value).TotalDays);
+        string when = days <= 0 ? $"today at {local:HH:mm}" : days == 1 ? "yesterday" : $"{days} days ago ({local:d MMM yyyy})";
+        return lastScore is int s ? $"Last scan {when}, score {s}." : $"Last scan {when}.";
+    }
+}

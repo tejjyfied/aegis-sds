@@ -77,6 +77,8 @@ Probe extensions listed above. Each finding gets: why it matters, numbered steps
 
 **Weights (re-justified in code):** 3 = a direct, common attack path (firewall off, no real-time AV, auto-logon with stored password, risky port open to the network, out-of-date OS/updates); 2 = increases damage or exposure (admin day-to-day account, SMBv1, RDP without NLA, tamper protection off); 1 = good hygiene (screen lock, Secure Boot, SmartScreen); 0 = informational (health, proxy, remote-access tools, BitLocker unavailable).
 
+**Phase 5 status (29 Nov): Musts done.** 35 checks in six groups (Updates and Device checks from before kept), guidance on every item, allowlisted Windows pages, copy-only PowerShell, Re-check, Info status (weight 0, never scored), last scan + 7-day reminder. 473 tests.
+
 ## Phase 7: Hardening and handover [Must]
 Self security review, performance numbers (start-up, memory after scan, 1 GB encrypt), README, `build-exe.cmd` check, `REPORT_NOTES.md`, `TEST_CHECKLIST.md` (both written as we go).
 

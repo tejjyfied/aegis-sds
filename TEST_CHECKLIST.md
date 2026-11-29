@@ -7,7 +7,7 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 ## Automated tests
 | ID | Steps | Expected | Type |
 |---|---|---|---|
-| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422) 📷 | Unit |
+| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422, Phase 5: 473) 📷 | Unit |
 
 ## Settings (Phase 1)
 | ID | Steps | Expected | Type |
@@ -131,3 +131,19 @@ Safe test file: the EICAR test file is a harmless text file that every antivirus
 | VS-10 | Unplug the network, check a file | Plain "Could not reach VirusTotal" message; Error row in the Activity Log | System |
 | VS-11 | Check 5 files within a minute on a free key | 5th says the free limit was reached (4 a minute) | System |
 | VS-12 | Watch network traffic (optional: Resource Monitor → Network) during a check | Only a small request to virustotal.com; the file is not uploaded | Security |
+
+## Security Dashboard (Phase 5)
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| SD-01 | Open the Dashboard, click Run scan | About 35 items in six groups; score, rating and summary ("N passed · N warnings · N for your information") 📷 | System |
+| SD-02 | Run as a normal user, then as administrator | Some items "Not checked" as normal user, fewer as admin; score not lowered by "Not checked" | System |
+| SD-03 | Open any Warning item → "Why and how to fix" | Why it matters, numbered steps, and an Open page button where there is one 📷 | Usability |
+| SD-04 | Click "Open the Windows page" on Firewall | Windows Security opens on Firewall; Activity Log row "Opened the Windows page for…" | System |
+| SD-05 | Click "Copy PowerShell command", paste in Notepad | The command text; nothing ran; log row | Security |
+| SD-06 | Turn on Windows Firewall for a profile that was off (or another setting), back in Aegis click "Re-check this" | Item changes to Passed, score goes up, no full scan; log row "Re-checked…" | System |
+| SD-07 | Look at an Info item (e.g. Web proxy, Remote-control programs) | Blue Info label + icon; not in "Fix these first"; score unchanged | System |
+| SD-08 | Open ports item | Lists ports open to the network with process names; 127.0.0.1-only ports not listed | System |
+| SD-09 | Close and reopen Aegis, open Dashboard | "Last scan today at HH:mm, score N" | System |
+| SD-10 | Edit `%LOCALAPPDATA%\AegisSDS\dashboard.json`, set lastScanUtc 10 days back, reopen | "It has been 10 days since your last scan…" | System |
+| SD-11 | Open Task Manager while the Dashboard is idle | No CPU use from Aegis; nothing scanning in the background | Performance |
+| SD-12 | Check `dashboard.json` and the Activity Log after a scan | Only time and score in the file; no passwords, paths or secret values in the log | Security |

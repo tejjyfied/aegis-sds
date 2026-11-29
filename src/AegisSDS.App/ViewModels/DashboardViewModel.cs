@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Windows;
 using AegisSDS.App.Services;
 using AegisSDS.Core.Activity;
 using AegisSDS.Core.Dashboard;
@@ -7,17 +9,21 @@ namespace AegisSDS.App.ViewModels;
 
 public sealed class ActionViewModel
 {
-    public ActionViewModel(RecommendedAction action)
+    public ActionViewModel(RecommendedAction action, IFindingHost host)
     {
         Title = action.Title;
+        Items = action.Items;
+        Help = new HelpViewModel(host, action.Id, action.Title, action.Guidance, canRecheck: true);
         Category = action.Category;
         Detail = action.Detail;
         Recommendation = action.Recommendation;
         PointsText = action.PointsGain > 0 ? $"+{action.PointsGain} points" : "";
-        (StatusLabel, Glyph, Color) = action.Status == FindingStatus.Fail
-            ? ("Problem", "", "#F2616B")
-            : ("Warning", "", "#F2B84B");
+        (StatusLabel, Glyph, Color) = StatusDisplay.For(action.Status);
     }
+
+    public IReadOnlyList<string> Items { get; }
+    public bool HasItems => Items.Count > 0;
+    public HelpViewModel Help { get; }
 
     public string Title { get; }
     public string Category { get; }
@@ -33,7 +39,7 @@ public sealed class ActionViewModel
 /// The Security Dashboard: it checks this PC's security settings, then shows one score, a "fix these first"
 /// list and every check. It does not scan by itself on start-up. The person chooses when to run one.
 /// </summary>
-public sealed class DashboardViewModel : ViewModelBase
+public sealed class DashboardViewModel : ViewModelBase, IFindingHost
 {
     private const int TopActionCount = 5;
 
@@ -47,12 +53,18 @@ public sealed class DashboardViewModel : ViewModelBase
     private double _progressFraction;
     private string _progressText = "";
     private string _errorMessage = "";
+    private string _statusMessage = "";
+    private readonly ScanHistory _history;
+    private IReadOnlyList<ActionViewModel> _topActions = Array.Empty<ActionViewModel>();
+    private IReadOnlyList<FindingGroupViewModel> _groups = Array.Empty<FindingGroupViewModel>();
 
     public DashboardViewModel(AppServices app, VaultViewModel vault)
     {
         _app = app;
         _vault = vault;
+        _history = new ScanHistory(app.Paths.DashboardFile).Load();
         _posture = Build();
+        RebuildRows();
         ScanCommand = new RelayCommand(async _ => await ScanAsync());
 
         _vault.PropertyChanged += (_, e) =>
@@ -84,6 +96,8 @@ public sealed class DashboardViewModel : ViewModelBase
     public double ProgressFraction { get => _progressFraction; private set => Set(ref _progressFraction, value); }
     public string ProgressText { get => _progressText; private set => Set(ref _progressText, value); }
     public string ErrorMessage { get => _errorMessage; private set => Set(ref _errorMessage, value); }
+    public string StatusMessage { get => _statusMessage; private set => Set(ref _statusMessage, value); }
+    bool IFindingHost.IsBusy => IsScanning;
     public string RunLabel => IsScanning ? "Scanning..." : HasScore ? "Scan again" : "Run scan";
 
     public async Task ScanAsync()
@@ -91,6 +105,7 @@ public sealed class DashboardViewModel : ViewModelBase
         if (IsScanning) return;
 
         ErrorMessage = "";
+        StatusMessage = "";
         ProgressFraction = 0;
         ProgressText = "Starting...";
         IsScanning = true;
@@ -106,6 +121,8 @@ public sealed class DashboardViewModel : ViewModelBase
         {
             _scan = await _scanner.ScanAsync(progress);
             Refresh();
+            _history.Record(_scan.StartedAt, _posture.Score);
+            RaiseHistory();
             int problems = _posture.Findings.Count(f => f.Status is FindingStatus.Fail or FindingStatus.Warn);
             _app.Write(ActivityCategory.Dashboard, "dashboard.scan.finished",
                 _posture.Score is int score
@@ -159,6 +176,8 @@ public sealed class DashboardViewModel : ViewModelBase
             if (warn > 0) parts.Add(warn == 1 ? "1 warning" : $"{warn} warnings");
             if (fail > 0) parts.Add(fail == 1 ? "1 problem" : $"{fail} problems");
             if (unknown > 0) parts.Add($"{unknown} not checked");
+            int info = Count(FindingStatus.Info);
+            if (info > 0) parts.Add($"{info} for your information");
             return string.Join("  ·  ", parts);
         }
     }
@@ -169,10 +188,21 @@ public sealed class DashboardViewModel : ViewModelBase
 
     public bool HasUnchecked => HasScore && _posture.Findings.Any(f => f.Status == FindingStatus.Unknown);
 
+    /// <summary>Before a scan in this session: when the last one was, from dashboard.json.</summary>
+    public string LastScanText => _scan is null ? ScanReminder.LastScanText(_history.LastScan, _history.LastScore, DateTimeOffset.Now) : "";
+
+    /// <summary>"It has been N days..." Worked out when the page is shown. There is no timer or background task.</summary>
+    public string ReminderText => _scan is null ? ScanReminder.Text(_history.LastScan, DateTimeOffset.Now) : "";
+
+    private void RaiseHistory()
+    {
+        Raise(nameof(LastScanText));
+        Raise(nameof(ReminderText));
+    }
+
     // ----- What to fix -----
 
-    public IReadOnlyList<ActionViewModel> TopActions =>
-        _posture.Actions.Take(TopActionCount).Select(a => new ActionViewModel(a)).ToList();
+    public IReadOnlyList<ActionViewModel> TopActions => _topActions;
 
     public bool HasActions => HasScore && _posture.Actions.Count > 0;
     public bool NothingToFix => HasScore && _posture.Actions.Count == 0;
@@ -193,22 +223,100 @@ public sealed class DashboardViewModel : ViewModelBase
     // ----- Every check, grouped -----
 
     /// <summary>Every check grouped by category, problems first in each group. Empty until the first scan.</summary>
-    public IReadOnlyList<FindingGroupViewModel> Groups => !HasScore
-        ? Array.Empty<FindingGroupViewModel>()
-        : _posture.Findings
-            .GroupBy(f => f.Category)
-            .Select(g => new FindingGroupViewModel(
-                g.Key,
-                g.OrderBy(f => Severity(f.Status)).Select(f => new FindingViewModel(f)).ToList()))
-            .ToList();
+    public IReadOnlyList<FindingGroupViewModel> Groups => _groups;
 
     private static int Severity(FindingStatus status) => status switch
     {
         FindingStatus.Fail => 0,
         FindingStatus.Warn => 1,
         FindingStatus.Unknown => 2,
-        _ => 3,
+        FindingStatus.Info => 3,
+        _ => 4,
     };
+
+    /// <summary>Rows are built once per change (not on every binding read) so an opened row stays open.</summary>
+    private void RebuildRows()
+    {
+        var open = new HashSet<string>(
+            _topActions.Where(a => a.Help.IsExpanded).Select(a => "a:" + a.Title)
+                .Concat(_groups.SelectMany(g => g.Items).Where(f => f.Help.IsExpanded).Select(f => "f:" + f.Id)));
+
+        _topActions = _posture.Actions.Take(TopActionCount).Select(a => new ActionViewModel(a, this)).ToList();
+        foreach (var a in _topActions) a.Help.IsExpanded = open.Contains("a:" + a.Title);
+
+        _groups = _posture.Score is null
+            ? Array.Empty<FindingGroupViewModel>()
+            : _posture.Findings
+                .GroupBy(f => f.Category)
+                .Select(g => new FindingGroupViewModel(
+                    g.Key,
+                    g.OrderBy(f => Severity(f.Status)).Select(f => new FindingViewModel(f, this)).ToList()))
+                .ToList();
+        foreach (var f in _groups.SelectMany(g => g.Items)) f.Help.IsExpanded = open.Contains("f:" + f.Id);
+    }
+
+    // ----- Row actions. None of them change Windows: they read a setting again, open a Windows page, or copy text. -----
+
+    public async Task RecheckAsync(string id)
+    {
+        if (_scan is null || IsScanning) return;
+        ErrorMessage = "";
+        try
+        {
+            var updated = await Task.Run(() => _scanner.RunOne(id));
+            if (updated is null) return;
+            var before = _scan.Findings.FirstOrDefault(f => f.Id == id)?.Status;
+            _scan = _scan.WithFinding(updated);
+            Refresh();
+            _history.Record(DateTimeOffset.Now, _posture.Score);
+            string now = StatusDisplay.For(updated.Status).Label.ToLowerInvariant();
+            StatusMessage = before == updated.Status
+                ? $"Checked \"{updated.Title}\" again: no change ({now})."
+                : $"Checked \"{updated.Title}\" again: now {now}.";
+            _app.Write(ActivityCategory.Dashboard, "dashboard.recheck", $"Re-checked \"{updated.Title}\": {now}.");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "That check could not run again (" + ex.GetType().Name + ").";
+        }
+    }
+
+    public void OpenLink(string title, string link)
+    {
+        ErrorMessage = "";
+        // Checked again right before launching, so nothing outside the allowlist can ever be started.
+        if (!GuidanceLinks.IsAllowed(link))
+        {
+            ErrorMessage = "That page is not on the list Aegis SDS is allowed to open.";
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true })?.Dispose();
+            _app.Write(ActivityCategory.Dashboard, "dashboard.link.opened", $"Opened the Windows page for \"{title}\".");
+            StatusMessage = "Opened in Windows. Come back and choose \"Re-check this\" when you are done.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Windows could not open that page (" + ex.GetType().Name + "). Follow the steps instead.";
+        }
+    }
+
+    /// <summary>Copies only. Aegis SDS never runs the command; the person reads it and runs it themselves if they want.</summary>
+    public void CopyCommand(string title, string command)
+    {
+        ErrorMessage = "";
+        try
+        {
+            Clipboard.SetText(command);
+            StatusMessage = "Command copied. Aegis SDS does not run it. Paste it into PowerShell (as administrator) only if you are happy with what it does.";
+            _app.Write(ActivityCategory.Dashboard, "dashboard.command.copied", $"Copied the PowerShell command for \"{title}\".");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Could not copy to the clipboard (" + ex.GetType().Name + ").";
+        }
+    }
 
     // ----- Modules -----
 
@@ -253,6 +361,7 @@ public sealed class DashboardViewModel : ViewModelBase
         Raise(nameof(ScannerStatus));
         Raise(nameof(ActivityStatus));
         Raise(nameof(SettingsStatus));
+        RaiseHistory();
     }
 
     // ----- Refresh -----
@@ -263,6 +372,7 @@ public sealed class DashboardViewModel : ViewModelBase
     private void Refresh()
     {
         _posture = Build();
+        RebuildRows();
         Raise(nameof(LatestResult));
         Raise(nameof(HasScore));
         Raise(nameof(NoScoreYet));
@@ -282,5 +392,6 @@ public sealed class DashboardViewModel : ViewModelBase
         Raise(nameof(ShowVaultHintOnly));
         Raise(nameof(Groups));
         Raise(nameof(VaultStatus));
+        RaiseHistory();
     }
 }

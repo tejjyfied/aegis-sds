@@ -13,16 +13,21 @@ public class ScannerTests
     // ---------- The list of checks ----------
 
     [Fact]
-    public void BuiltInChecks_AreTwelve_WithUniqueIds_AndSensibleWeights()
+    public void BuiltInChecks_HaveUniqueIds_SensibleWeights_AndGuidance()
     {
         var checks = BuiltInChecks.All;
-        Assert.Equal(12, checks.Count);
-        Assert.Equal(12, checks.Select(c => c.Id).Distinct().Count());
+        Assert.True(checks.Count >= 30);
+        Assert.Equal(checks.Count, checks.Select(c => c.Id).Distinct().Count());
         Assert.All(checks, c =>
         {
-            Assert.InRange(c.Weight, 1, 3);
+            Assert.InRange(c.Weight, 0, 3);
             Assert.False(string.IsNullOrWhiteSpace(c.Title));
             Assert.False(string.IsNullOrWhiteSpace(c.Category));
+            // Every finding explains why it matters and how to fix it, and any link is one the app may open.
+            Assert.NotNull(c.Guidance);
+            Assert.False(string.IsNullOrWhiteSpace(c.Guidance!.WhyItMatters));
+            Assert.NotEmpty(c.Guidance.Steps);
+            if (c.Guidance.Link is not null) Assert.True(GuidanceLinks.IsAllowed(c.Guidance.Link), c.Guidance.Link);
         });
     }
 
@@ -220,14 +225,25 @@ public class ScannerTests
     }
 
     [Fact]
-    public void BitLocker_NotAvailable_IsUnknown()
-        => Assert.Equal(FindingStatus.Unknown, Run("bitlocker", new FakeProbe().Fails("Win32_EncryptableVolume")).Status);
+    public void BitLocker_NotAvailableOnThisEdition_IsInformationOnly_AndPointsToAegis()
+    {
+        var outcome = Run("bitlocker", new FakeProbe().Fails("Win32_EncryptableVolume"));
+        Assert.Equal(FindingStatus.Info, outcome.Status);
+        Assert.Contains("Aegis File Encryption", outcome.Detail);
+        Assert.DoesNotContain("turn it on", outcome.Detail, StringComparison.OrdinalIgnoreCase);
+    }
 
     [Fact]
-    public void BitLocker_OnlyOtherDrivesReported_IsUnknown()
+    public void BitLocker_ChecksEveryFixedDrive_IgnoresRemovable()
     {
-        var probe = new FakeProbe().Rows("Win32_EncryptableVolume", Row(("DriveLetter", "D:"), ("ProtectionStatus", 1u)));
-        Assert.Equal(FindingStatus.Unknown, Run("bitlocker", probe).Status);
+        var probe = new FakeProbe().Rows("Win32_EncryptableVolume",
+            Row(("DriveLetter", "C:"), ("ProtectionStatus", 1u), ("VolumeType", 0u)),
+            Row(("DriveLetter", "D:"), ("ProtectionStatus", 0u), ("VolumeType", 1u)),
+            Row(("DriveLetter", "E:"), ("ProtectionStatus", 0u), ("VolumeType", 2u)));
+        var outcome = Run("bitlocker", probe);
+        Assert.Equal(FindingStatus.Fail, outcome.Status);
+        Assert.Contains("D:", outcome.Detail);
+        Assert.DoesNotContain("E:", outcome.Detail);
     }
 
     [Theory]
@@ -401,7 +417,7 @@ public class ScannerTests
 
         Assert.Equal(2, result.Findings.Count);
         Assert.Equal(FindingStatus.Unknown, result.Findings[0].Status);
-        Assert.Contains("boom", result.Findings[0].Detail);
+        Assert.Contains("InvalidOperationException", result.Findings[0].Detail); // the kind of error, never its message (could hold a path)
         Assert.Equal(FindingStatus.Pass, result.Findings[1].Status);
     }
 
@@ -433,7 +449,7 @@ public class ScannerTests
     {
         var scanner = new VulnerabilityScanner(FakeProbe.Healthy());
         var result = await scanner.ScanAsync();
-        Assert.Equal(12, result.Findings.Count);
+        Assert.Equal(BuiltInChecks.All.Count, result.Findings.Count);
     }
 
     [Fact]
@@ -441,10 +457,11 @@ public class ScannerTests
     {
         var result = new VulnerabilityScanner(FakeProbe.Healthy()).Scan();
 
-        Assert.Equal(12, result.Findings.Count);
-        Assert.Equal(12, result.Count(FindingStatus.Pass));
+        Assert.Equal(BuiltInChecks.All.Count, result.Findings.Count);
+        Assert.Equal(BuiltInChecks.All.Count(c => c.Weight > 0), result.Count(FindingStatus.Pass));
+        Assert.Equal(BuiltInChecks.All.Count(c => c.Weight == 0), result.Count(FindingStatus.Info));
         Assert.Equal(100, result.Score);
-        Assert.All(result.Findings, f => Assert.Null(f.Recommendation));
+        Assert.All(result.Findings.Where(f => f.Status == FindingStatus.Pass), f => Assert.Null(f.Recommendation));
     }
 
     [Fact]
@@ -452,7 +469,7 @@ public class ScannerTests
     {
         var result = new VulnerabilityScanner(new FakeProbe()).Scan();
 
-        Assert.Equal(12, result.Findings.Count);
+        Assert.Equal(BuiltInChecks.All.Count, result.Findings.Count);
         Assert.NotNull(result.Score);
         Assert.All(result.Findings.Where(f => f.Status is FindingStatus.Warn or FindingStatus.Fail),
             f => Assert.False(string.IsNullOrWhiteSpace(f.Recommendation)));
@@ -463,12 +480,13 @@ public class ScannerTests
     public void Scan_OneProblemOnAHealthyComputer_LowersTheScore()
     {
         var probe = FakeProbe.Healthy()
-            .Dword(RegHive.LocalMachine, Paths.PoliciesSystem, "EnableLUA", 0);   // UAC off, weight 2 of 26
+            .Dword(RegHive.LocalMachine, Paths.PoliciesSystem, "EnableLUA", 0);   // UAC off, weight 2
 
         var result = new VulnerabilityScanner(probe).Scan();
+        int total = BuiltInChecks.All.Sum(c => c.Weight);
 
         Assert.Equal(FindingStatus.Fail, result.Findings.Single(f => f.Id == "uac").Status);
-        Assert.Equal(92, result.Score);   // 24 of 26 = 92.3
+        Assert.Equal((int)Math.Round(100.0 * (total - 2) / total, MidpointRounding.AwayFromZero), result.Score);
     }
 
     // ---------- The real Windows probe (runs on Windows only) ----------
@@ -503,13 +521,13 @@ public class ScannerTests
     }
 
     [Fact]
-    public void FullScanOnThisComputer_CompletesWithTwelveFindings()
+    public void FullScanOnThisComputer_CompletesWithEveryFinding()
     {
         if (!OperatingSystem.IsWindows()) return;
 
         var result = new VulnerabilityScanner(new WindowsProbe()).Scan();
 
-        Assert.Equal(12, result.Findings.Count);
+        Assert.Equal(BuiltInChecks.All.Count, result.Findings.Count);
         Assert.All(result.Findings, f => Assert.False(string.IsNullOrWhiteSpace(f.Detail)));
     }
 

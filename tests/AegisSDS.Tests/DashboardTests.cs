@@ -46,7 +46,7 @@ public class DashboardTests
         Assert.Equal(100, posture.Score);
         Assert.Equal(SecurityRating.Good, posture.Rating);
         Assert.Empty(posture.Actions);
-        Assert.Equal(13, posture.Findings.Count);   // 12 scanner checks plus the vault
+        Assert.Equal(BuiltInChecks.All.Count + 1, posture.Findings.Count);   // every scanner check plus the vault
     }
 
     [Fact]
@@ -54,11 +54,12 @@ public class DashboardTests
     {
         var posture = SecurityPosture.Build(ScanOf(FakeProbe.Healthy()), vaultCreated: false);
 
-        // earned 26 of 28 possible, with the vault (weight 2) a warning worth half: 27 / 28 = 96.4
-        Assert.Equal(96, posture.Score);
+        // Everything passes except the vault (weight 2), a warning worth half.
+        int total = Total();
+        Assert.Equal(Pct(total - 1, total), posture.Score);
         var action = Assert.Single(posture.Actions);
         Assert.Equal("Password vault", action.Title);
-        Assert.Equal(4, action.PointsGain);
+        Assert.Equal(100 - Pct(total - 1, total), action.PointsGain);
         Assert.False(string.IsNullOrWhiteSpace(action.Recommendation));
     }
 
@@ -71,21 +72,34 @@ public class DashboardTests
 
         var posture = SecurityPosture.Build(ScanOf(probe), vaultCreated: true);
 
-        // earned 25.5 of 28 = 91.07
-        Assert.Equal(91, posture.Score);
+        int total = Total();
+        int score = Pct(total - 2.5, total);
+        Assert.Equal(score, posture.Score);
         Assert.Equal(2, posture.Actions.Count);
 
         Assert.Equal("User Account Control", posture.Actions[0].Title);
-        Assert.Equal(7, posture.Actions[0].PointsGain);     // 27.5 / 28 = 98
+        Assert.Equal(Pct(total - 0.5, total) - score, posture.Actions[0].PointsGain);
 
         Assert.Equal("Automatic screen lock", posture.Actions[1].Title);
-        Assert.Equal(2, posture.Actions[1].PointsGain);     // 26 / 28 = 93
+        Assert.Equal(Pct(total - 2, total) - score, posture.Actions[1].PointsGain);
+        Assert.True(posture.Actions[0].PointsGain >= posture.Actions[1].PointsGain);
     }
 
     [Fact]
     public void ComputerWithManyProblems_IsAtRisk()
     {
-        var posture = SecurityPosture.Build(ScanOf(new FakeProbe()), vaultCreated: false);
+        var probe = new FakeProbe { Admin = AdminStatus.Administrator, Policy = new PasswordPolicyInfo(0, 0),
+                                    Administrators = new() { "a", "b", "c", "d" } }
+            .Text(RegHive.LocalMachine, Paths.Winlogon, "AutoAdminLogon", "1")
+            .Dword(RegHive.LocalMachine, Paths.PoliciesSystem, "EnableLUA", 0)
+            .Dword(RegHive.LocalMachine, Paths.TerminalServer, "fDenyTSConnections", 0)
+            .Dword(RegHive.LocalMachine, Paths.Smb, "SMB1", 1)
+            .Dword(RegHive.LocalMachine, Paths.RemoteAssistance, "fAllowToGetHelp", 1)
+            .Rows("MSFT_MpComputerStatus", new (string, object?)[] { ("AMRunningMode", "Normal"), ("RealTimeProtectionEnabled", false),
+                                                                     ("IsTamperProtected", false), ("AntivirusSignatureAge", 40u) });
+        foreach (var profile in new[] { "DomainProfile", "StandardProfile", "PublicProfile" })
+            probe.Dword(RegHive.LocalMachine, Paths.Firewall(profile), "EnableFirewall", 0);
+        var posture = SecurityPosture.Build(ScanOf(probe), vaultCreated: false);
 
         Assert.NotNull(posture.Score);
         Assert.Equal(SecurityRating.AtRisk, posture.Rating);
@@ -141,4 +155,9 @@ public class DashboardTests
     [InlineData(0, SecurityRating.AtRisk)]
     public void RatingFor_FollowsTheBands(int? score, SecurityRating? expected)
         => Assert.Equal(expected, SecurityScoring.RatingFor(score));
+
+    /// <summary>Total weight on a healthy PC: every scanner check plus the vault (weight 2).</summary>
+    private static int Total() => BuiltInChecks.All.Sum(c => c.Weight) + 2;
+
+    private static int Pct(double earned, int total) => (int)Math.Round(100.0 * earned / total, MidpointRounding.AwayFromZero);
 }

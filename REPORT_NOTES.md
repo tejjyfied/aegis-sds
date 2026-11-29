@@ -200,3 +200,50 @@ The lookup is still **hash-only**: the SHA-256 fingerprint is computed on this P
 - It checks one file at a time, on demand. It is not a real-time antivirus, and Windows Security still does that job.
 
 **Not done yet (Should, after the Phase 5 Musts):** automatic countdown and retry when the free limit is hit, a local result cache, and a history list of past checks.
+
+---
+
+## Phase 5: Security Dashboard
+
+The Dashboard still **only reads**. It never changes a Windows setting. Every "fix" is the person's own action: Aegis SDS explains why it matters, lists the steps, can open the right Windows page, and can copy (never run) a PowerShell command. Nothing runs on a timer: checks run when the person clicks **Run scan** or **Re-check this**.
+
+### 17. More checks (12 → 35), in six groups
+| Group | Checks (weight) |
+|---|---|
+| Malware protection | Antivirus (3), Real-time protection (3), Tamper protection (2), Virus definitions age (2), Last Defender scan (1), Cloud protection (1), SmartScreen (1), Ransomware folder protection (Info) |
+| Network | Firewall (3), Open ports (3), SMBv1 (2), Remote Desktop (2), Remote Desktop sign-in check / NLA (2), Remote-access services (2), Shared folders (1), Remote Assistance (1), Name resolution LLMNR/NetBIOS (Info), Web proxy (Info), Hosts file (Info) |
+| Programs and startup | Programs running from unusual places (1), Startup items (1), Remote-control programs such as AnyDesk/TeamViewer (Info) |
+| Accounts | Automatic sign-in (3), Day-to-day administrator (2), Built-in Administrator (2), UAC (2), Guest (2), Number of administrators (1), Password and lock-out policy (1), Screen lock (1) |
+| Updates | Recent updates (3), Update policy (2), Windows version still supported (2) |
+| This device | BitLocker (2), Secure Boot (1) |
+
+**Why these weights.** 3 = a gap that on its own lets an attacker in or keeps malware running (no antivirus, firewall off, a dangerous port open to the network, automatic sign-in with a stored password, no recent updates). 2 = a serious weakening that needs a second mistake to be exploited (UAC off, Guest on, old SMBv1). 1 = good practice that reduces damage (screen lock, startup items). **Info (0)** = useful to know but not right or wrong for every shop (a proxy, remote-control tools, a customised hosts file), so it never changes the score and never appears in "Fix these first".
+
+**Status words.** Passed, Warning, Problem, Info, Not checked. Each has its own icon as well as a colour. "Not checked" (usually "run as administrator to read this") is left out of the score, never counted against the user.
+
+### 18. Guidance on every item
+Each item has **Why and how to fix**: a short "Why it matters", numbered steps, and where Windows has one, an **Open the Windows page** button (for example Windows Security → Firewall, Windows Update, Startup apps). Only a fixed allowlist of Windows pages and tools can be opened (ms-settings:, windowsdefender://, and a few Windows tools such as services.msc); anything else is refused, and the list is checked again right before launching. Some items also offer **Copy PowerShell command**: it is copied for the person to read and run, never run by Aegis SDS. Opening a page and copying a command are logged (item title only).
+
+### 19. Re-check one item
+After changing a setting in Windows, **Re-check this** reads just that one item again and updates the score, without a full scan. Logged as `dashboard.recheck`.
+
+### 20. Last scan and reminder
+The time and score of the last scan are kept in `dashboard.json` (only a time and a number). When the Dashboard is opened it shows "Last scan 3 days ago, score 87" and, after 7 days, "It has been N days since your last scan…". This is worked out only when the page is shown; there is no background process.
+
+### 21. Privacy and safety details worth mentioning
+- **Automatic sign-in:** the check only asks whether a stored password *exists*; it never reads it (a test proves the value is never requested).
+- **Open ports:** read from Windows' own port tables; only ports open to the network count, ports open only to this PC are ignored. Explained in plain words ("Port 23 (Telnet): sends everything, including passwords, unencrypted").
+- **Unusual programs:** wording is "worth a look", never "malware". Programs running from Downloads, Temp or the Recycle Bin are listed.
+- **BitLocker:** Windows Home has no BitLocker, so that is shown as Info and points to Aegis File Encryption instead of being marked a failure.
+- An error in one check never stops the rest; the item shows "Not checked" with only the kind of error (no message, which could contain a path).
+
+**Use case.** Changes UC-06 (View security posture). New: UC-12 Re-check one item.
+
+**Screens to capture.** Dashboard after a scan with a few warnings; one item opened showing Why/Steps/Open page/Copy command; an Info item; the Open ports item listing ports; the reminder line.
+
+**Limitations (for the report).**
+- It checks settings, not the files on disk; it is not a virus scan.
+- Some checks need administrator rights; without them they show "Not checked".
+- It cannot tell whether an open port or remote tool is wanted, so it explains and leaves the decision to the user.
+
+**Not done yet (Should):** ignore list ("I know about this"), score history chart, "Run as administrator" button, choose which checks run.
