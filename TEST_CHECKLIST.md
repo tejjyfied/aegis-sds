@@ -7,7 +7,7 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 ## Automated tests
 | ID | Steps | Expected | Type |
 |---|---|---|---|
-| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422, Phase 5: 473) 📷 | Unit |
+| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422, Phase 5: 473, Phase 7: 487) 📷 | Unit |
 
 ## Settings (Phase 1)
 | ID | Steps | Expected | Type |
@@ -147,3 +147,15 @@ Safe test file: the EICAR test file is a harmless text file that every antivirus
 | SD-10 | Edit `%LOCALAPPDATA%\AegisSDS\dashboard.json`, set lastScanUtc 10 days back, reopen | "It has been 10 days since your last scan…" | System |
 | SD-11 | Open Task Manager while the Dashboard is idle | No CPU use from Aegis; nothing scanning in the background | Performance |
 | SD-12 | Check `dashboard.json` and the Activity Log after a scan | Only time and score in the file; no passwords, paths or secret values in the log | Security |
+
+## Hardening and performance (Phase 7)
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| HD-01 | Open Aegis SDS, then try to open it a second time | "Aegis SDS is already open"; the second copy closes; the first is unaffected | System |
+| HD-02 | Shred a file that is open in Word with "File names in log" set to names only | Log row says "it was open in another program", no full path 📷 | Security |
+| HD-03 | Settings (Advanced) → Save files in → choose a folder | Log row says "previous folder → a new folder", no path | Security |
+| HD-04 | `netstat -ano` (find Aegis SDS's PID in Task Manager) while the app is open | No listening ports for Aegis SDS 📷 | Security |
+| HD-05 | Turn off the network, use every module except the file check | Everything works | System |
+| PF-01 | `set AEGIS_PERF=1` then the performance test (see README) | Timings printed and saved to `%TEMP%\aegis-perf-results.txt` 📷 | Performance |
+| PF-02 | `powershell -ExecutionPolicy Bypass -File tools\measure-app.ps1` | Start-up time, idle memory, idle CPU near 0, memory after a scan; saved to `perf-app-results.txt` 📷 | Performance |
+| PF-03 | Run `build-exe.cmd`, copy `publish\AegisSDS.exe` to a PC without .NET | Starts and works | System |

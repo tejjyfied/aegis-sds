@@ -246,7 +246,7 @@ public sealed class ShredViewModel : ViewModelBase
             if (r.Status == ShredStatus.Shredded)
                 _app.Write(ActivityCategory.Files, "file.shredded", $"Shredded {_app.LogName(r.Path)}.", ActivitySeverity.Success);
             else if (!r.IsFolder && r.Status != ShredStatus.NotStarted)
-                _app.Write(ActivityCategory.Files, "file.shred.failed", $"Could not shred {_app.LogName(r.Path)}: {r.Message}",
+                _app.Write(ActivityCategory.Files, "file.shred.failed", $"Could not shred {_app.LogName(r.Path)}: {LogReason(r.Status)}",
                     r.Status == ShredStatus.Cancelled ? ActivitySeverity.Warning : ActivitySeverity.Error);
         }
 
@@ -261,4 +261,16 @@ public sealed class ShredViewModel : ViewModelBase
     }
 
     private static string Plural(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+
+    /// <summary>
+    /// A fixed reason for the log. The on-screen message can include Windows' own error text, which often contains
+    /// the full path, so it never goes into the log.
+    /// </summary>
+    private static string LogReason(ShredStatus status) => status switch
+    {
+        ShredStatus.InUse => "it was open in another program.",
+        ShredStatus.Denied => "Windows did not allow it.",
+        ShredStatus.Cancelled => "stopped part way, so it is damaged but not deleted.",
+        _ => "an error stopped it.",
+    };
 }

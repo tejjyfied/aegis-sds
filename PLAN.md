@@ -82,5 +82,7 @@ Probe extensions listed above. Each finding gets: why it matters, numbered steps
 ## Phase 7: Hardening and handover [Must]
 Self security review, performance numbers (start-up, memory after scan, 1 GB encrypt), README, `build-exe.cmd` check, `REPORT_NOTES.md`, `TEST_CHECKLIST.md` (both written as we go).
 
+**Phase 7 status (29 Nov): Musts done.** Security review with 5 fixes, source-level security rule tests, performance test + app measuring script, README rewritten, version 1.0.0, HANDOVER.md. 487 tests. All Musts are now complete; Shoulds next, in the order below.
+
 ## Honest scope note
 This is a lot for about 12 days, and every build round-trip goes through you. My aim is **all Musts done and tested by about 6 Dec**, leaving time for your Chapters 6 and 7. Shoulds after that, in this order: lockout/purge polish → Locker → scanner cache/history → Dashboard Updates/Device → vault item types/import/backup → Windows Hello/TOTP/auto-type. If time gets tight, I'll tell you which Shoulds to drop rather than rush them.

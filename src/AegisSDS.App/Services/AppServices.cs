@@ -89,7 +89,10 @@ public sealed class AppServices : IDisposable
     {
         foreach (var c in changes)
         {
-            string from = c.Definition.Describe(c.OldValue), to = c.Definition.Describe(c.NewValue);
+            // Folder paths can contain the Windows user name, so the log only says that the folder changed.
+            string from = c.Definition.IsFolder ? "previous folder" : c.Definition.Describe(c.OldValue);
+            string to = c.Definition.IsFolder ? (string.IsNullOrEmpty(c.NewValue as string) ? "default" : "a new folder")
+                                              : c.Definition.Describe(c.NewValue);
             string source = c.Source == "Settings page" ? "" : $" ({c.Source})";
             if (c.WeakensSecurity)
                 Log.Write(ActivityCategory.Settings, "settings.changed.lessSafe",

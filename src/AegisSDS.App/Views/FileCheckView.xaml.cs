@@ -97,5 +97,8 @@ public partial class FileCheckView : UserControl
     }
 
     private static void Open(string url)
-        => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception) { /* No browser set up. Nothing else to do; the page stays as it is. */ }
+    }
 }

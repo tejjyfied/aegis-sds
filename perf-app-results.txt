@@ -1,0 +1,7 @@
+﻿Aegis SDS app measurements, 2026-11-29 23:37
+Exe: C:\aegisSDS\publish\AegisSDS.exe
+
+Start-up to window shown: 400 ms median (runs: 406, 381, 400)
+Memory when idle: working set 193 MB, private 129 MB
+CPU while idle for 10 s: 47 ms of processor time (should be close to 0: nothing runs in the background)
+Memory after a Dashboard scan: working set 0 MB, peak 0 MB

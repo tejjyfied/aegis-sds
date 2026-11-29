@@ -247,3 +247,51 @@ The time and score of the last scan are kept in `dashboard.json` (only a time an
 - It cannot tell whether an open port or remote tool is wanted, so it explains and leaves the decision to the user.
 
 **Not done yet (Should):** ignore list ("I know about this"), score history chart, "Run as administrator" button, choose which checks run.
+
+---
+
+## Phase 7: Hardening, performance and handover
+
+### 22. Security review (what was checked, what was found)
+| Area | Checked | Result |
+|---|---|---|
+| Network | Every use of networking in the source | Only the VirusTotal check uses the internet. No listener of any kind. Now enforced by a test that reads the source code. |
+| Starting programs | Every `Process.Start` | Four places only: allowlisted Windows pages (checked again just before opening), Explorer on the data folder, Explorer on a result file, the VirusTotal web page. Enforced by a test. |
+| Dashboard | Could it change Windows? | No registry writes, no WMI methods, no PowerShell or cmd. Enforced by a test. |
+| Recovery | Any reset, recovery code, security question or password change | None. Enforced by a test. |
+| Randomness | Salts, keys, nonces, shred data | All from the cryptographic generator. No `System.Random` in the app. Enforced by a test. |
+| Key derivation | Can PBKDF2 be weakened? | The setting only offers 600,000 or more; any other value is rejected and the default used. |
+| SQL | String-built queries | None; all queries use parameters. |
+| Keys in memory | Key bytes after use | Wiped with `CryptographicOperations.ZeroMemory` (vault key on lock, derived keys after use). |
+| Activity Log | Every log line built from data | **Fixed:** a failed shred logged Windows' own error text, which can contain the full path even when "names only" is on; now a fixed reason is logged. **Fixed:** changing the output-folder setting logged the folder path (which contains the Windows user name); now it logs "a new folder". |
+| Crashes | Errors on background threads | **Fixed:** these were not caught. Now logged with the kind of error only, never its message. |
+| Two copies | Two copies of the app open together | **Fixed:** both could write the vault and log at once. Now a second copy says "Aegis SDS is already open" and closes. |
+| Browser link | No default browser set | **Fixed:** opening the VirusTotal page could raise an error; now handled. |
+
+**Known limitations (for Chapter 6/7).** The master password is a .NET string while typed and unlocking, so a copy can stay in memory until the garbage collector reuses it; an attacker who can read this PC's memory while the app runs could find it. Shredding cannot guarantee removal on SSDs, USB sticks or cloud folders (the app warns). The VirusTotal key is protected by DPAPI, so anyone signed in as the same Windows user can use it.
+
+### 23. Performance (Chapter 6)
+Measured with `PerformanceTests` (Release build). Numbers below are from the development container (2 cores, Linux); **re-run on your PC** and use those numbers in the report.
+
+| Measurement | Result (dev container) | Your PC |
+|---|---|---|
+| PBKDF2-HMAC-SHA256, 600,000 iterations | 122 ms | |
+| Create vault | 173 ms | |
+| Unlock vault | 127 ms | |
+| Encrypt 1 GB (with read-back check) | 5.9 s (173 MB/s) | |
+| Decrypt 1 GB | 1.8 s (577 MB/s) | |
+| Memory while encrypting 1 GB | 99 MB → peak 105 MB (streamed, not loaded) | |
+| Shred 256 MB, 1 pass | 0.4 s (641 MB/s) | |
+| Dashboard scan (35 checks) | Windows only | |
+| Start-up to window shown | Windows only (`tools\measure-app.ps1`) | |
+| Memory idle / after a scan | Windows only | |
+| CPU while idle for 10 s | Windows only (should be about 0) | |
+
+Why encrypt is slower than decrypt: encrypting writes the file, then reads it all back and checks it before keeping it, so it does about twice the work.
+
+**Low footprint (non-functional requirement).** Nothing runs on a timer: no background scanning, no polling, no update checks. The idle CPU measurement shows this.
+
+### 24. Automated tests
+487 unit tests, in 22 files. The new `SecurityRulesTests` checks the source code itself for the rules above, so a future change that adds a listener, a password reset or a registry write fails the build's tests.
+
+**Version.** The app is now version 1.0.0 (shown in the Activity Log on start).
