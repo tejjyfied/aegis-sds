@@ -69,7 +69,22 @@ public partial class FileCheckView : UserControl
 
     private void ClearButton_Click(object sender, RoutedEventArgs e) => Vm?.ClearFile();
 
-    private void ToggleVendors_Click(object sender, RoutedEventArgs e) => Vm?.ToggleVendors();
+    private void ToggleDetailed_Click(object sender, RoutedEventArgs e) => Vm?.ToggleDetailed();
+
+    // ----- Copy and export -----
+
+    private void CopyFingerprint_Click(object sender, RoutedEventArgs e) => Vm?.CopyFingerprint();
+
+    private void CopySummary_Click(object sender, RoutedEventArgs e) => Vm?.CopySummary();
+
+    private void SaveReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        string? path = Dialogs.AskSavePath("Save the file check report",
+            "Text report (*.txt)|*.txt|Web page report (*.html)|*.html|Raw VirusTotal data (*.json)|*.json",
+            Vm.SuggestedReportName); // the chosen type adds .txt, .html or .json
+        if (path is not null) Vm.SaveReport(path);
+    }
 
     // ----- Links -----
 

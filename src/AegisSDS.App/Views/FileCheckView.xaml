@@ -90,69 +90,198 @@
             <Border Style="{StaticResource Card}" Margin="0,16,0,0"
                     Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
+                    <!-- Verdict: icon + word + colour -->
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="40"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-
                         <TextBlock Grid.Column="0" Text="{Binding VerdictGlyph}" Foreground="{Binding VerdictColor}"
                                    FontFamily="Segoe MDL2 Assets" FontSize="26" VerticalAlignment="Top" Margin="0,2,0,0"/>
-
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="{Binding Headline}" Foreground="{Binding VerdictColor}"
-                                       FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+                            <TextBlock Text="{Binding VerdictLabel}" Foreground="{Binding VerdictColor}" FontSize="12" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding Headline}" Foreground="{StaticResource TextBrush}"
+                                       FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding CountLine}" Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Text="{Binding ThreatText}" Style="{StaticResource StatusText}"
-                               Foreground="{StaticResource TextBrush}"/>
-                    <TextBlock Text="{Binding Caveat}" Style="{StaticResource StatusText}"/>
-                    <TextBlock Text="{Binding LastAnalysedText}" Style="{StaticResource StatusText}" FontSize="12"/>
+                    <!-- Stacked bar: harmful / suspicious / clean / could not check -->
+                    <StackPanel Visibility="{Binding HasBar, Converter={StaticResource BoolToVis}}" Margin="0,16,0,0">
+                        <Border CornerRadius="4" ClipToBounds="True" Height="12" Background="{StaticResource SurfaceHoverBrush}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{Binding BarMalicious}"/>
+                                    <ColumnDefinition Width="{Binding BarSuspicious}"/>
+                                    <ColumnDefinition Width="{Binding BarClean}"/>
+                                    <ColumnDefinition Width="{Binding BarNotChecked}"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Background="{Binding ColorMalicious}"/>
+                                <Border Grid.Column="1" Background="{Binding ColorSuspicious}"/>
+                                <Border Grid.Column="2" Background="{Binding ColorClean}"/>
+                                <Border Grid.Column="3" Background="{StaticResource BorderBrush}"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding BarLegend}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0"/>
+                    </StackPanel>
 
-                    <TextBlock Text="{Binding DetailsText}" Style="{StaticResource StatusText}" FontSize="12"/>
-                    <TextBlock Text="{Binding NamesText}" Style="{StaticResource StatusText}" FontSize="12" Margin="0,6,0,0"/>
+                    <TextBlock Text="{Binding ThreatText}" Style="{StaticResource StatusText}" Foreground="{StaticResource TextBrush}" Margin="0,14,0,0"/>
 
-                    <!-- Full report: what each security vendor said -->
-                    <StackPanel Visibility="{Binding HasVendors, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="What each security vendor said" Style="{StaticResource FieldLabel}" Margin="0,22,0,6"/>
+                    <TextBlock Text="What this means" Style="{StaticResource FieldLabel}" Margin="0,18,0,4"/>
+                    <TextBlock Text="{Binding Meaning}" Style="{StaticResource MutedText}" FontSize="13"/>
 
-                        <TextBlock Text="No vendor flagged this file." Style="{StaticResource StatusText}" Margin="0,2,0,0"
-                                   Visibility="{Binding NoneFlaggedNote, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="What to do" Style="{StaticResource FieldLabel}" Margin="0,16,0,4"/>
+                    <ItemsControl ItemsSource="{Binding WhatToDo}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,3,0,0">
+                                    <TextBlock DockPanel.Dock="Left" Text="•" Foreground="{StaticResource TextBrush}" Margin="2,0,8,0"/>
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource TextBrush}" FontSize="13" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-                        <ItemsControl ItemsSource="{Binding VisibleVendors}">
+                    <!-- The engines that flagged it -->
+                    <StackPanel Visibility="{Binding HasTopFlagged, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Engines that flagged it" Style="{StaticResource FieldLabel}" Margin="0,16,0,4"/>
+                        <ItemsControl ItemsSource="{Binding TopFlagged}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,9">
-                                        <StackPanel>
-                                            <DockPanel LastChildFill="False">
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}"
-                                                           Foreground="{Binding Color}" FontSize="12" FontWeight="SemiBold"
-                                                           VerticalAlignment="Center"/>
-                                                <TextBlock DockPanel.Dock="Left" Text="{Binding Engine}"
-                                                           Foreground="{StaticResource TextBrush}" FontSize="13"/>
-                                            </DockPanel>
-                                            <TextBlock Text="{Binding Detection}" Style="{StaticResource MutedText}"
-                                                       FontSize="12" Margin="0,3,0,0"
-                                                       Visibility="{Binding HasDetection, Converter={StaticResource BoolToVis}}"/>
-                                        </StackPanel>
+                                    <DockPanel Margin="0,3,0,0">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                   Foreground="{Binding Color}" Margin="0,2,8,0"/>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Engine}" Foreground="{StaticResource TextBrush}"
+                                                   FontSize="13" Width="170" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Detection}" Style="{StaticResource MutedText}" FontSize="12"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- File facts -->
+                    <TextBlock Text="About the file" Style="{StaticResource FieldLabel}" Margin="0,16,0,4"/>
+                    <ItemsControl ItemsSource="{Binding SimpleFacts}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,2,0,0">
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Style="{StaticResource MutedText}" FontSize="12" Width="200"/>
+                                    <TextBlock Text="{Binding Value}" Foreground="{StaticResource TextBrush}" FontSize="12" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="File fingerprint (SHA-256)" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Content="Copy" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0"
+                                Click="CopyFingerprint_Click" AutomationProperties.Name="Copy the fingerprint"/>
+                        <TextBox Text="{Binding Fingerprint, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                                 VerticalContentAlignment="Center"/>
+                    </DockPanel>
+
+                    <!-- Export -->
+                    <WrapPanel Margin="0,16,0,0">
+                        <Button Content="Copy summary" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="CopySummary_Click"/>
+                        <Button Content="Save report…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="SaveReport_Click"/>
+                        <Button Content="Open on virustotal.com" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                Click="OpenReport_Click" Visibility="{Binding CanOpenReport, Converter={StaticResource BoolToVis}}"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding ExportMessage}" Style="{StaticResource StatusText}" FontSize="12"/>
+
+                    <!-- Detailed view: one click away, never in the way -->
+                    <Button Content="{Binding DetailedToggleText}" Style="{StaticResource LinkButton}" Margin="0,16,0,0"
+                            Click="ToggleDetailed_Click" Visibility="{Binding HasVendors, Converter={StaticResource BoolToVis}}"/>
+
+                    <StackPanel Visibility="{Binding ShowDetailed, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
+                        <TextBlock Text="{Binding EngineListNote}" Style="{StaticResource MutedText}" FontSize="12"/>
+
+                        <TextBlock Text="Show" Style="{StaticResource FieldLabel}" Margin="0,12,0,6"/>
+                        <ItemsControl ItemsSource="{Binding FilterChips}" Focusable="False">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding Label}" Command="{Binding SelectCommand}"
+                                            AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Hint}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Sort" Style="{StaticResource FieldLabel}" Margin="0,4,0,6"/>
+                        <ItemsControl ItemsSource="{Binding SortChips}" Focusable="False">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource ChipButton}" Content="{Binding Label}" Command="{Binding SelectCommand}"
+                                            AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Hint}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Search engines or detection names" Style="{StaticResource FieldLabel}" Margin="0,4,0,6"/>
+                        <TextBox Text="{Binding VendorSearch, UpdateSourceTrigger=PropertyChanged, Delay=200}"
+                                 AutomationProperties.Name="Search engines or detection names"/>
+
+                        <!-- Header -->
+                        <Grid Margin="0,14,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180"/>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="90"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Engine" Style="{StaticResource FieldLabel}" Margin="0"/>
+                            <TextBlock Grid.Column="1" Text="Result" Style="{StaticResource FieldLabel}" Margin="0"/>
+                            <TextBlock Grid.Column="2" Text="Detection name" Style="{StaticResource FieldLabel}" Margin="0"/>
+                            <TextBlock Grid.Column="3" Text="Version" Style="{StaticResource FieldLabel}" Margin="0"/>
+                            <TextBlock Grid.Column="4" Text="Updated" Style="{StaticResource FieldLabel}" Margin="0"/>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding VendorRows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="180"/>
+                                                <ColumnDefinition Width="150"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="90"/>
+                                                <ColumnDefinition Width="90"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Engine}" Foreground="{StaticResource TextBrush}" FontSize="12"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                           Foreground="{Binding Color}" Margin="0,2,6,0"/>
+                                                <TextBlock Text="{Binding StatusText}" Foreground="{Binding Color}" FontSize="12" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding Detection}" Style="{StaticResource MutedText}" FontSize="12"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Version}" Style="{StaticResource MutedText}" FontSize="11"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Updated}" Style="{StaticResource MutedText}" FontSize="11"/>
+                                        </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <TextBlock Text="No engine matches. Try another filter or search." Style="{StaticResource MutedText}" Margin="0,8,0,0"
+                                   Visibility="{Binding NoVendorMatch, Converter={StaticResource BoolToVis}}"/>
 
-                        <Button Content="{Binding VendorsToggleText}" Style="{StaticResource SecondaryButton}"
-                                HorizontalAlignment="Left" Margin="0,14,0,0" Click="ToggleVendors_Click"/>
+                        <TextBlock Text="Everything else VirusTotal knows" Style="{StaticResource FieldLabel}" Margin="0,20,0,4"/>
+                        <ItemsControl ItemsSource="{Binding AllFacts}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2,0,0">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Style="{StaticResource MutedText}" FontSize="12" Width="220"/>
+                                        <TextBlock Text="{Binding Value}" Foreground="{StaticResource TextBrush}" FontSize="12" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
 
-                    <TextBlock Text="File fingerprint (SHA-256)" Style="{StaticResource FieldLabel}" Margin="0,20,0,6"/>
-                    <TextBox Text="{Binding Fingerprint, Mode=OneWay}" IsReadOnly="True"
-                             FontFamily="Consolas" FontSize="12"/>
-
-                    <Button Content="Open on virustotal.com" Style="{StaticResource SecondaryButton}"
-                            HorizontalAlignment="Left" Margin="0,14,0,0" Click="OpenReport_Click"
-                            Visibility="{Binding CanOpenReport, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding Attribution}" Style="{StaticResource MutedText}" FontSize="11" Margin="0,18,0,0"/>
                 </StackPanel>
             </Border>
 

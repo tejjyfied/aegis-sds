@@ -167,3 +167,36 @@ After encrypting (Ask / Keep / Recycle Bin / Shred), Hide file names, Save files
 - The File Encryption module now covers several files, hidden names, verify-then-remove and shredding.
 - "The original is kept" is no longer always true: it depends on the user's choice after a verified encrypt.
 - Scope: secure shredding is back in scope (Table 1.1).
+
+---
+
+## Phase 4: Vulnerability Scanner (file check)
+
+The lookup is still **hash-only**: the SHA-256 fingerprint is computed on this PC and only that is sent. The file is never uploaded. The page name is unchanged. "Results provided by VirusTotal." is shown under every result and in every exported report.
+
+### 14. Simple view (default)
+**What it shows.** One clear verdict with icon, word and colour (Clean / Suspicious / Harmful / "Not known (not the same as safe)"); "12 of 71 security engines flagged this file"; a **stacked bar** (harmful / suspicious / clean / could not check) with the counts written underneath; **What this means** and **What to do** in plain words (for Harmful: do not open it, delete it and empty the Recycle Bin, and if it was run, disconnect from the network and do a full Windows Security scan, change passwords from a clean device, and tell whoever does your IT); the **main threat type in everyday words** (for example "Trojan: a program that pretends to be useful but does something harmful in the background", with 20 categories explained); the first five engines that flagged it with their detection names; file facts (size, type, first seen, times sent in); and the SHA-256 with a **Copy** button.
+
+"Not known to VirusTotal" never reads as safe: the screen says it "does NOT mean it is safe", and a test checks this.
+
+### 15. Detailed view (one click away)
+**What it shows.** "Show the detailed view (every engine)" opens the full list: engine name, result (icon + word + colour), detection name, engine version and the engine's last update. It has filter chips with counts (All / Flagged / Suspicious / Clean / Could not check), sort (Worst first / Engine name A-Z) and a search box. Below that is everything else VirusTotal knows: threat categories and families with how many engines used each, tags, digital signature details, other known file names, community votes, and how many engines could not check the file.
+
+**Wording on screen and in exports:** "This list shows what each security engine said about this one file. It is not a list of all known harmful programs."
+
+### 16. Export
+"Copy summary" (plain text, ready to paste into an email). "Save report…" as **.txt**, **.html** (a self-contained page with no scripts and no outside links; everything from VirusTotal is HTML-escaped and a strict content security policy is set, so a crafted engine or file name cannot inject anything) or **.json** (VirusTotal's raw reply, pretty-printed; it never contains the API key). Saving is logged (file name and format only).
+
+**Use case.** Changes UC-05 (Check a file).
+
+**Screens to capture.** A Harmful result (simple view, with the bar and "What to do"). A Not-known result. The detailed view with the Flagged filter on. The saved HTML report opened in a browser.
+
+**Robustness.** The reader of VirusTotal's reply now ignores fields of the wrong type instead of failing the whole check (found and fixed through a test). Tests cover all categories, missing fields, wrong field types, a 500-engine list, 404 (not known), 429 (limit), offline and timeout.
+
+**Limitations (for the report).**
+- The hash-only lookup cannot judge a file VirusTotal has never seen; it says "not known", never "safe".
+- A clean result is not a guarantee: brand-new threats can go undetected for days.
+- The free VirusTotal key is for personal, non-commercial use and allows 4 lookups a minute and 500 a day (shown in Settings → Scanner). A shop using it commercially would need a paid licence.
+- It checks one file at a time, on demand. It is not a real-time antivirus, and Windows Security still does that job.
+
+**Not done yet (Should, after the Phase 5 Musts):** automatic countdown and retry when the free limit is hit, a local result cache, and a history list of past checks.

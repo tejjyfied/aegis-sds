@@ -7,7 +7,7 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 ## Automated tests
 | ID | Steps | Expected | Type |
 |---|---|---|---|
-| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400) 📷 | Unit |
+| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422) 📷 | Unit |
 
 ## Settings (Phase 1)
 | ID | Steps | Expected | Type |
@@ -113,3 +113,21 @@ Use a test folder such as `C:\AegisTest` with some copies of documents. Never te
 | SH-10 | Folder containing a shortcut-like link (`mklink /D link C:\SomeFolder` in an admin prompt) | The link is left alone and its target untouched; result note about links | Security |
 | SH-11 | Shred a large folder and click Stop | Current file reported as partly overwritten (damaged, not deleted); the rest "Not started" | System |
 | SH-12 | Settings (Advanced) → Shredding passes → 3 | Confirmation says "overwritten 3 times" | System |
+
+## Vulnerability Scanner (Phase 4)
+Safe test file: the EICAR test file is a harmless text file that every antivirus is designed to flag (see eicar.org). Windows Security usually removes it as soon as it is saved, which is expected; if that happens, use any file that has already been flagged on VirusTotal's website, or skip VS-03 and take the screenshot from a known result.
+
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| VS-01 | Check a normal Windows file (e.g. `C:\Windows\notepad.exe`) | "Clean" with icon; "0 of N security engines flagged"; mostly green bar; "What this means" says not a guarantee 📷 | System |
+| VS-02 | Check a file you just made yourself (a new text file) | "Not known (not the same as safe)"; "does NOT mean it is safe"; nothing says safe 📷 | Security |
+| VS-03 | Check the EICAR test file | "Harmful"; red bar segment; "What to do" starts "Do not open it", "Delete it"; engines that flagged it listed 📷 | System |
+| VS-04 | Click Copy next to the fingerprint, paste in Notepad | 64-character SHA-256 | Usability |
+| VS-05 | "Show the detailed view" | Full table: engine, result (icon + word), detection name, version, updated; the note that it is not a list of all malware 📷 | Usability |
+| VS-06 | Filter chips Flagged / Clean / Could not check; type an engine name in search; sort A-Z | List narrows and sorts correctly; counts shown on chips | System |
+| VS-07 | Copy summary, paste into Notepad | Plain report with verdict, steps, engines and "Results provided by VirusTotal" | Usability |
+| VS-08 | Save report as .html and open it in a browser | Readable report; no scripts; attribution present 📷 | System |
+| VS-09 | Save report as .json and open it | VirusTotal's data; no API key anywhere in it | Security |
+| VS-10 | Unplug the network, check a file | Plain "Could not reach VirusTotal" message; Error row in the Activity Log | System |
+| VS-11 | Check 5 files within a minute on a free key | 5th says the free limit was reached (4 a minute) | System |
+| VS-12 | Watch network traffic (optional: Resource Monitor → Network) during a check | Only a small request to virustotal.com; the file is not uploaded | Security |

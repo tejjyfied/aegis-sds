@@ -39,7 +39,7 @@ public static class FileBatch
         var results = new List<FileOpResult>(files.Count);
         for (int i = 0; i < files.Count; i++)
         {
-            string file = files[i];
+            string file = files[i] ?? ""; // a missing entry simply fails as "not found"
             if (cancel.IsCancellationRequested)
             {
                 results.Add(new FileOpResult(file, null, FileOpStatus.Cancelled, "Not started (cancelled)."));
@@ -50,7 +50,7 @@ public static class FileBatch
             try { size = Math.Max(1, new FileInfo(file).Length); } catch { /* size is only for the progress bar */ }
 
             int index = i + 1;
-            string name = Path.GetFileName(file ?? "");
+            string name = Path.GetFileName(file);
             progress?.Report(new BatchProgress(index, files.Count, name, 0));
             var fileProgress = new SyncProgress<long>(done => progress?.Report(new BatchProgress(index, files.Count, name, Math.Min(1.0, (double)done / size))));
 
