@@ -32,8 +32,18 @@ $sorted = $times | Sort-Object
 $results += "Start-up to window shown: {0:N0} ms median (runs: {1})" -f $sorted[1], (($times | ForEach-Object { "{0:N0}" -f $_ }) -join ", ")
 $results += "Memory when idle: working set $(MB $p.WorkingSet64), private $(MB $p.PrivateMemorySize64)"
 
-$cpu1 = $p.TotalProcessorTime; Start-Sleep -Seconds 10; $p.Refresh(); $cpu2 = $p.TotalProcessorTime
-$results += "CPU while idle for 10 s: {0:N0} ms of processor time (should be close to 0: nothing runs in the background)" -f ($cpu2 - $cpu1).TotalMilliseconds
+# Start-up work (.NET finishing optimising code, first drawing) carries on for a few seconds after the window
+# appears, so let it settle first. Then measure a real idle period. Don't touch the app during this.
+Write-Host "Measuring idle CPU: leave Aegis SDS alone for about 45 seconds..."
+$p.Refresh(); $cpuStart = $p.TotalProcessorTime
+Start-Sleep -Seconds 15
+$p.Refresh(); $cpu1 = $p.TotalProcessorTime
+Start-Sleep -Seconds 30
+$p.Refresh(); $cpu2 = $p.TotalProcessorTime
+$settleMs = ($cpu1 - $cpuStart).TotalMilliseconds
+$idleMs = ($cpu2 - $cpu1).TotalMilliseconds
+$results += "CPU while settling after start-up (first 15 s): {0:N0} ms" -f $settleMs
+$results += "CPU while idle for 30 s after that: {0:N0} ms = {1:N2}% of one core (should be close to 0: nothing runs in the background)" -f $idleMs, ($idleMs / 30000 * 100)
 
 Write-Host ""
 Write-Host "Now in Aegis SDS: open Security Dashboard and click Run scan. When it finishes, come back here and press Enter."

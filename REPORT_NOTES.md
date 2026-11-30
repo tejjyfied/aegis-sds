@@ -271,21 +271,32 @@ The time and score of the last scan are kept in `dashboard.json` (only a time an
 **Known limitations (for Chapter 6/7).** The master password is a .NET string while typed and unlocking, so a copy can stay in memory until the garbage collector reuses it; an attacker who can read this PC's memory while the app runs could find it. Shredding cannot guarantee removal on SSDs, USB sticks or cloud folders (the app warns). The VirusTotal key is protected by DPAPI, so anyone signed in as the same Windows user can use it.
 
 ### 23. Performance (Chapter 6)
-Measured with `PerformanceTests` (Release build). Numbers below are from the development container (2 cores, Linux); **re-run on your PC** and use those numbers in the report.
+Measured on the development PC on 30 Nov 2026: 12 logical processors, Windows 11 (NT 10.0.26200), .NET 8.0.22, Release build. Speed test with `PerformanceTests`; app figures with `tools\measure-app.ps1` (median of 3 launches).
 
-| Measurement | Result (dev container) | Your PC |
-|---|---|---|
-| PBKDF2-HMAC-SHA256, 600,000 iterations | 122 ms | |
-| Create vault | 173 ms | |
-| Unlock vault | 127 ms | |
-| Encrypt 1 GB (with read-back check) | 5.9 s (173 MB/s) | |
-| Decrypt 1 GB | 1.8 s (577 MB/s) | |
-| Memory while encrypting 1 GB | 99 MB → peak 105 MB (streamed, not loaded) | |
-| Shred 256 MB, 1 pass | 0.4 s (641 MB/s) | |
-| Dashboard scan (35 checks) | Windows only | |
-| Start-up to window shown | Windows only (`tools\measure-app.ps1`) | |
-| Memory idle / after a scan | Windows only | |
-| CPU while idle for 10 s | Windows only (should be about 0) | |
+| Measurement | Result |
+|---|---|
+| PBKDF2-HMAC-SHA256, 600,000 iterations | 48 ms (median of 3) |
+| Create vault | 158 ms |
+| Unlock vault | 49 ms |
+| Encrypt 1 GB (including the read-back check) | 3.8 s (269 MB/s) |
+| Decrypt 1 GB | 1.1 s (940 MB/s) |
+| Memory while encrypting 1 GB | 75 MB before, peak 81 MB (the file is streamed, not loaded) |
+| Shred 256 MB, 1 pass | 0.2 s (1,596 MB/s) |
+| Security Dashboard scan, 35 checks | 6.0 s |
+| Start-up to window shown | 347 ms median (runs: 366, 346, 347); the very first launch after a build was 707 ms while Windows loaded the files |
+| Memory when idle | 129 MB working set, 89 MB private |
+| Memory after a Dashboard scan | 182 MB working set |
+| CPU while settling after start-up (first 15 s) | 656 ms (one-off start-up work) |
+| CPU while idle for the next 30 s | 0 ms (0.00% of one core) |
+
+**How to read these.**
+- Unlocking takes about 50 ms, so the deliberately slow key derivation (600,000 rounds) is not noticeable to the user, yet each password guess costs an attacker the same 50 ms.
+- 1 GB encrypts in under 4 seconds and memory barely moves (+6 MB), so even large files are fine on an ordinary shop PC.
+- Idle CPU of 0.00% confirms the low-footprint requirement: Aegis SDS does nothing in the background. The 656 ms after start-up is .NET finishing its start-up work once.
+- Shredding at 1.6 GB/s on this PC's SSD shows how fast the drive accepts writes, which is also why the app warns that shredding cannot guarantee removal on SSDs.
+- The Dashboard scan takes about 6 seconds, most of it waiting on Windows (WMI queries for Defender, BitLocker and accounts).
+
+Earlier figures from the 2-core development container (122 ms key derivation, 173 MB/s encrypt) show the same pattern on a much slower machine.
 
 Why encrypt is slower than decrypt: encrypting writes the file, then reads it all back and checks it before keeping it, so it does about twice the work.
 
