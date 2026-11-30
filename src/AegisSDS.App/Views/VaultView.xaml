@@ -69,6 +69,11 @@
                     <Button Content="Create vault" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
                             Margin="0,20,0,0" Click="CreateButton_Click"
                             IsEnabled="{Binding IsNotBusy}"/>
+
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,20,0,4"
+                               Text="Moving to a new PC, or had to erase your vault? If you have a backup, you can restore it instead."/>
+                    <Button Content="Restore from a backup…" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                            Click="Restore_Click" IsEnabled="{Binding IsNotBusy}"/>
                 </StackPanel>
             </Border>
         </StackPanel>
@@ -183,15 +188,17 @@
                     <TextBlock Text="{Binding OptionsError}" Style="{StaticResource ErrorText}"/>
                     <TextBlock Text="{Binding OptionsMessage}" Style="{StaticResource StatusText}"/>
 
-                    <TextBlock Text="Copy and erase" Style="{StaticResource FieldLabel}" Margin="0,20,0,6"/>
+                    <TextBlock Text="Backup and erase" Style="{StaticResource FieldLabel}" Margin="0,20,0,6"/>
                     <WrapPanel>
-                        <Button Content="Save an encrypted copy…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
-                                Click="SaveCopy_Click"/>
+                        <Button Content="Back up vault…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                Click="BackUp_Click" IsEnabled="{Binding IsNotBusy}"/>
+                        <Button Content="Restore from a backup…" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"
+                                Click="Restore_Click" IsEnabled="{Binding IsNotBusy}"/>
                         <Button Content="Erase vault and start over…" Style="{StaticResource DangerButton}" Margin="0,0,8,8"
                                 Click="EraseVault_Click" IsEnabled="{Binding IsNotBusy}"/>
                     </WrapPanel>
                     <TextBlock Style="{StaticResource MutedText}" FontSize="12"
-                               Text="An encrypted copy is the vault file as it is: it still needs your master password (and key file) to open, so it is safe to keep on a USB stick."/>
+                               Text="A backup is your vault exactly as it is, still encrypted. It opens only with your master password (and key file), so it is safe to keep on a USB stick. Keep one somewhere other than this PC."/>
                 </StackPanel>
             </Border>
 

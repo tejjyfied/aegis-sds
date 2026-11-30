@@ -8,10 +8,10 @@ Final Year Project, BMCS3403, TAR UMT.
 
 | Module | What it does |
 |---|---|
-| **Credential Vault** | Encrypted password store on this PC. One master password (optionally plus a key file). No reset and no recovery: forget it and the vault can only be erased. Password generator, clipboard that clears itself, auto-lock, lock-out after wrong tries (waits after 5, blocked after 10). |
-| **File Encryption** | Locks and opens one or many files as `.aegis` files. Each encrypted file is read back and checked before anything else happens. Can hide file names, and afterwards keep, recycle or shred the original. Also secure shredding (1, 3 or 7 passes) with an honest note about SSDs. |
-| **Vulnerability Scanner** | Checks a file against VirusTotal by its SHA-256 fingerprint. Plain verdict ("Clean", "Harmful", "Not known (not the same as safe)"), what to do, full engine list, export to text, HTML or JSON. Needs a free VirusTotal key. |
-| **Security Dashboard** | 35 read-only checks of Windows settings in six groups (malware protection, network, programs and startup, accounts, updates, this device) plus the vault, giving one 0-100 score and a "fix these first" list. Every item explains why it matters and how to fix it. It never changes Windows itself. |
+| **Credential Vault** | Encrypted password store on this PC. One master password (optionally plus a key file). No reset and no recovery: forget it and the vault can only be erased. Password generator, clipboard that clears itself, auto-lock, lock-out after wrong tries (waits after 5, blocked after 10). Backup and restore (the backup still needs the master password). |
+| **File Encryption** | Locks and opens files or whole folders as `.aegis` files. Each encrypted file is read back and checked before anything else happens. Can hide file names, and afterwards keep, recycle or shred the original. Also secure shredding (1, 3 or 7 passes) with an honest note about SSDs. |
+| **Vulnerability Scanner** | Checks a file against VirusTotal by its SHA-256 fingerprint. Plain verdict ("Clean", "Harmful", "Not known (not the same as safe)"), what to do, full engine list, export to text, HTML or JSON. Needs a free VirusTotal key; when its 4-a-minute limit is hit it counts down and tries again. |
+| **Security Dashboard** | 35 read-only checks of Windows settings in six groups (malware protection, network, programs and startup, accounts, updates, this device) plus the vault, giving one 0-100 score and a "fix these first" list. Every item explains why it matters and how to fix it; less important items can be marked "I know about this". It never changes Windows itself. |
 
 Also: an **Activity Log** (what happened and when, never secrets), **Settings** with Recommended / Stricter / Relaxed presets and an Advanced mode, and a dark and a light theme.
 
@@ -43,7 +43,7 @@ The first measures key derivation, vault unlock, 1 GB encrypt and decrypt, and s
 |---|---|
 | `src/AegisSDS.Core` | All the logic: crypto, vault, files, shredding, scanner, dashboard checks, settings, activity log. No UI, so it is fully unit-tested. |
 | `src/AegisSDS.App` | The WPF app: pages, view models, themes, dialogs. |
-| `tests/AegisSDS.Tests` | xUnit tests (about 470). Windows is faked (`FakeProbe`) so the Dashboard checks are tested without changing the PC. |
+| `tests/AegisSDS.Tests` | xUnit tests (526). Windows is faked (`FakeProbe`) so the Dashboard checks are tested without changing the PC. |
 | `tools` | Measuring script. |
 
 ## Where data is kept
@@ -56,7 +56,8 @@ Everything is in `%LOCALAPPDATA%\AegisSDS`:
 | `settings.json` | Only settings changed from the default. No secrets. |
 | `activity.db` | The Activity Log. No passwords, keys, file contents or vault entry details. |
 | `lockout.dat` | Wrong-try counter, protected with Windows DPAPI. |
-| `dashboard.json` | Time and score of the last scan. |
+| `dashboard.json` | Time and score of the last scan, and ids of ignored checks. |
+| `vault.before-restore-*.db` | The previous vault, kept when a backup is restored over it (still encrypted; removed by Erase vault). |
 
 The VirusTotal key is kept separately in `%APPDATA%\AegisSDS\virustotal.key`, encrypted with DPAPI.
 

@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace AegisSDS.Core.Dashboard;
 
 /// <summary>
-/// Remembers when the Security Dashboard last scanned and what it scored, in dashboard.json.
-/// Only a time and a number. No finding details, names or paths are stored.
+/// Remembers when the Security Dashboard last scanned, what it scored, and which checks the person chose to ignore,
+/// in dashboard.json. Only a time, a number and check ids such as "rdp". No finding details, names or paths.
 /// </summary>
 public sealed class ScanHistory
 {
@@ -15,11 +15,17 @@ public sealed class ScanHistory
     public DateTimeOffset? LastScan { get; private set; }
     public int? LastScore { get; private set; }
 
+    private readonly SortedSet<string> _ignored = new(StringComparer.Ordinal);
+
+    /// <summary>Ids of the checks marked "I know about this".</summary>
+    public IReadOnlyCollection<string> Ignored => _ignored;
+
     /// <summary>Reads the file. A missing or damaged file just means "no scan yet". It never throws.</summary>
     public ScanHistory Load()
     {
         LastScan = null;
         LastScore = null;
+        _ignored.Clear();
         try
         {
             if (!File.Exists(_file)) return this;
@@ -31,6 +37,9 @@ public sealed class ScanHistory
             if (root.TryGetProperty("lastScore", out var s) && s.ValueKind == JsonValueKind.Number
                 && s.TryGetInt32(out int score) && score is >= 0 and <= 100)
                 LastScore = score;
+            if (root.TryGetProperty("ignored", out var ig) && ig.ValueKind == JsonValueKind.Array)
+                foreach (var id in ig.EnumerateArray())
+                    if (id.ValueKind == JsonValueKind.String && IsCheckId(id.GetString()!)) _ignored.Add(id.GetString()!);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -44,14 +53,39 @@ public sealed class ScanHistory
     {
         LastScan = when;
         LastScore = score;
+        return Save();
+    }
+
+    /// <summary>Marks a check as "I know about this". Returns false if it could not be saved.</summary>
+    public bool Ignore(string checkId)
+    {
+        if (!IsCheckId(checkId)) return false;
+        _ignored.Add(checkId);
+        return Save();
+    }
+
+    /// <summary>Stops ignoring a check, so it counts again.</summary>
+    public bool StopIgnoring(string checkId)
+    {
+        _ignored.Remove(checkId);
+        return Save();
+    }
+
+    /// <summary>Check ids are short lowercase words with dashes. Anything else in the file is dropped.</summary>
+    private static bool IsCheckId(string id) =>
+        id.Length is > 0 and <= 40 && id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
+
+    private bool Save()
+    {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             string json = JsonSerializer.Serialize(new Dictionary<string, object?>
             {
                 ["schemaVersion"] = 1,
-                ["lastScanUtc"] = when.ToUniversalTime().ToString("o"),
-                ["lastScore"] = score,
+                ["lastScanUtc"] = LastScan?.ToUniversalTime().ToString("o"),
+                ["lastScore"] = LastScore,
+                ["ignored"] = _ignored.ToArray(),
             }, new JsonSerializerOptions { WriteIndented = true });
             string temp = _file + ".tmp";
             File.WriteAllText(temp, json);

@@ -55,6 +55,7 @@ public sealed class FileCheckViewModel : ViewModelBase
     private bool _keyConfigured;
     private string _filePath = "";
     private bool _busy;
+    private CancellationTokenSource? _cts;
     private double _progressFraction;
     private string _progressText = "";
     private string _errorMessage = "";
@@ -148,6 +149,10 @@ public sealed class FileCheckViewModel : ViewModelBase
     }
     public bool IsNotBusy => !_busy;
 
+    /// <summary>Stops a check, including the wait for the free limit. Nothing is sent after it.</summary>
+    public RelayCommand CancelCommand => _cancel ??= new RelayCommand(_ => _cts?.Cancel(), _ => _busy);
+    private RelayCommand? _cancel;
+
     public double ProgressFraction { get => _progressFraction; private set => Set(ref _progressFraction, value); }
     public string ProgressText { get => _progressText; private set => Set(ref _progressText, value); }
     public string ErrorMessage { get => _errorMessage; private set => Set(ref _errorMessage, value); }
@@ -166,6 +171,8 @@ public sealed class FileCheckViewModel : ViewModelBase
         }
 
         IsBusy = true;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        _cts = new CancellationTokenSource();
         ProgressFraction = 0;
         ProgressText = "Reading the file on this PC...";
 
@@ -176,6 +183,12 @@ public sealed class FileCheckViewModel : ViewModelBase
                 ProgressFraction = p.Fraction;
                 ProgressText = "Reading the file on this PC...";
             }
+            else if (p.Stage == FileCheckStage.WaitingForLimit)
+            {
+                ProgressFraction = p.Fraction;
+                ProgressText = $"The free VirusTotal key allows 4 checks a minute, and that limit was reached. " +
+                               $"Trying again in {p.SecondsLeft} s (wait {p.Attempt} of {RateLimitPolicy.MaxWaits}). You can cancel.";
+            }
             else
             {
                 ProgressFraction = 1;
@@ -185,7 +198,7 @@ public sealed class FileCheckViewModel : ViewModelBase
 
         try
         {
-            _result = await _service.CheckAsync(_filePath, progress);
+            _result = await _service.CheckAsync(_filePath, progress, _cts.Token);
             _checkedAt = DateTime.Now;
             BuildChips();
             RaiseResultChanged();
@@ -215,11 +228,18 @@ public sealed class FileCheckViewModel : ViewModelBase
             ErrorMessage = ex.Kind switch
             {
                 VirusTotalError.InvalidKey => "VirusTotal did not accept your key. Check that it was copied in full, or remove it and add it again.",
+                VirusTotalError.RateLimited when ex.DailyLimitLikely =>
+                    "VirusTotal still says the limit is used up after waiting, so the daily limit (500 checks a day on a free key) is probably reached. Try again tomorrow.",
                 VirusTotalError.RateLimited => "You have used up the free VirusTotal limit (4 checks a minute, 500 a day). Wait a minute and try again.",
                 VirusTotalError.Offline => "Could not reach VirusTotal. Check your internet connection and try again.",
                 VirusTotalError.Timeout => "VirusTotal took too long to answer. Try again in a moment.",
                 _ => ex.Message,
             };
+        }
+        catch (OperationCanceledException)
+        {
+            ErrorMessage = "Check cancelled. Nothing more was sent to VirusTotal.";
+            _app.Write(ActivityCategory.Scanner, "scanner.check.cancelled", "A file check was cancelled.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -236,6 +256,9 @@ public sealed class FileCheckViewModel : ViewModelBase
         finally
         {
             IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
     }
 

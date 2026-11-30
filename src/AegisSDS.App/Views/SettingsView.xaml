@@ -151,7 +151,7 @@
                     <StackPanel>
                         <TextBlock Text="{Binding VaultSummary}" Foreground="{StaticResource TextBrush}" FontSize="14"/>
                         <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,8,0,0"
-                                   Text="There is no password recovery and no way to change the master password. If you forget it, or think someone else knows it, erase the vault and start a new one. The key file can be added or removed under Vault options on the Credential Vault page."/>
+                                   Text="There is no password recovery and no way to change the master password. If you forget it, or think someone else knows it, erase the vault and start a new one. Back up, restore and the key file are under Vault options on the Credential Vault page."/>
                         <Button Content="Erase vault and start over…" Style="{StaticResource DangerButton}" HorizontalAlignment="Left"
                                 Margin="0,14,0,0" Command="{Binding EraseVaultCommand}"/>
                     </StackPanel>

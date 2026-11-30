@@ -75,3 +75,82 @@ public sealed class ScanHistoryTests : IDisposable
         Assert.NotEmpty(a.Guidance!.Steps);
     }
 }
+
+public sealed class IgnoreListTests : IDisposable
+{
+    private readonly string _file = Path.Combine(Path.GetTempPath(), "aegis-ignore-" + Guid.NewGuid().ToString("N"), "dashboard.json");
+
+    public void Dispose() { try { Directory.Delete(Path.GetDirectoryName(_file)!, true); } catch { } }
+
+    private static AegisSDS.Core.Scanning.ScanResult ScanWith(params (string Id, AegisSDS.Core.Scanning.RegHive Hive, string Path, string Name, int Value)[] changes)
+    {
+        var probe = FakeProbe.Healthy();
+        foreach (var c in changes) probe.Dword(c.Hive, c.Path, c.Name, c.Value);
+        return new AegisSDS.Core.Scanning.VulnerabilityScanner(probe).Scan();
+    }
+
+    private static AegisSDS.Core.Scanning.ScanResult RdpOn() => ScanWith(("rdp", AegisSDS.Core.Scanning.RegHive.LocalMachine, Paths.TerminalServer, "fDenyTSConnections", 0));
+
+    [Fact]
+    public void IgnoredWarning_LeavesTheScoreAndTheList_ButIsStillShown()
+    {
+        var scan = RdpOn();
+        var before = SecurityPosture.Build(scan, vaultCreated: true);
+        Assert.Contains(before.Actions, a => a.Id == "rdp");
+        Assert.True(before.Score < 100);
+
+        var after = SecurityPosture.Build(scan, vaultCreated: true, new[] { "rdp" });
+        Assert.DoesNotContain(after.Actions, a => a.Id == "rdp");
+        var rdp = after.Findings.Single(f => f.Id == "rdp");
+        Assert.True(rdp.Ignored);
+        Assert.NotEqual(AegisSDS.Core.Scanning.FindingStatus.Pass, rdp.Status); // its real status is never hidden
+        Assert.True(after.IgnoredCount >= 1);
+    }
+
+    [Fact]
+    public void MostImportantProtections_AndTheVault_CannotBeIgnored()
+    {
+        var probe = FakeProbe.Healthy();
+        foreach (var profile in new[] { "DomainProfile", "StandardProfile", "PublicProfile" })
+            probe.Dword(AegisSDS.Core.Scanning.RegHive.LocalMachine, Paths.Firewall(profile), "EnableFirewall", 0);
+        var scan = new AegisSDS.Core.Scanning.VulnerabilityScanner(probe).Scan();
+
+        var posture = SecurityPosture.Build(scan, vaultCreated: false, new[] { "firewall", "vault" });
+        Assert.False(posture.Findings.Single(f => f.Id == "firewall").Ignored);
+        Assert.Contains(posture.Actions, a => a.Id == "firewall");
+        Assert.Contains(posture.Actions, a => a.Id == "vault");
+        Assert.False(SecurityPosture.CanIgnore(posture.Findings.Single(f => f.Id == "firewall")));
+    }
+
+    [Fact]
+    public void PassedChecks_AreNotOfferedTheIgnoreButton()
+    {
+        var posture = SecurityPosture.Build(new AegisSDS.Core.Scanning.VulnerabilityScanner(FakeProbe.Healthy()).Scan(), true);
+        Assert.DoesNotContain(posture.Findings, SecurityPosture.CanIgnore);
+    }
+
+    [Fact]
+    public void IgnoreList_IsSaved_AndKeptAcrossScans()
+    {
+        var h = new ScanHistory(_file).Load();
+        Assert.True(h.Ignore("rdp"));
+        Assert.True(h.Ignore("shares"));
+        h.Record(DateTimeOffset.Now, 90);
+
+        var again = new ScanHistory(_file).Load();
+        Assert.Equal(new[] { "rdp", "shares" }, again.Ignored.Order());
+        Assert.Equal(90, again.LastScore);
+
+        again.StopIgnoring("rdp");
+        Assert.Equal(new[] { "shares" }, new ScanHistory(_file).Load().Ignored);
+    }
+
+    [Fact]
+    public void OddValuesInTheFile_AreDropped()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+        File.WriteAllText(_file, "{\"ignored\": [\"rdp\", 5, \"C:\\\\Users\\\\Ali\", \"\"]}");
+        Assert.Equal(new[] { "rdp" }, new ScanHistory(_file).Load().Ignored);
+        Assert.False(new ScanHistory(_file).Ignore("../../etc"));
+    }
+}

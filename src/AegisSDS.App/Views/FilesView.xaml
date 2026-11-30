@@ -32,12 +32,14 @@
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Right" Content="Clear" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0"
                             Command="{Binding ClearCommand}" Visibility="{Binding HasFiles, Converter={StaticResource BoolToVis}}"/>
+                    <Button DockPanel.Dock="Right" Content="Add a folder…" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0"
+                            Click="AddFolder_Click" IsEnabled="{Binding IsNotBusy}"/>
                     <Button DockPanel.Dock="Right" Content="Add files…" Style="{StaticResource SecondaryButton}" Margin="16,0,0,0"
                             Click="AddFiles_Click" IsEnabled="{Binding IsNotBusy}"/>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Encrypt or decrypt" Style="{StaticResource SectionHeading}"/>
                         <TextBlock Style="{StaticResource MutedText}" FontSize="13" Margin="0,4,0,0"
-                                   Text="Drag one or more files here, or add them. Files ending in .aegis are decrypted; anything else is encrypted."/>
+                                   Text="Drag files or a folder here, or add them. Files ending in .aegis are decrypted; anything else is encrypted. A folder includes its subfolders."/>
                     </StackPanel>
                 </DockPanel>
 
@@ -65,6 +67,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Text="{Binding ListSummary}" Style="{StaticResource StatusText}" FontSize="12"/>
+                <TextBlock Text="{Binding FolderMessage}" Style="{StaticResource StatusText}" FontSize="12"/>
                 <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}"/>
 
                 <!-- Password -->

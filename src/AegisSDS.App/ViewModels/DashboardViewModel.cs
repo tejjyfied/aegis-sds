@@ -13,7 +13,8 @@ public sealed class ActionViewModel
     {
         Title = action.Title;
         Items = action.Items;
-        Help = new HelpViewModel(host, action.Id, action.Title, action.Guidance, canRecheck: true);
+        Help = new HelpViewModel(host, action.Id, action.Title, action.Guidance, canRecheck: true,
+            canIgnore: action.Id != "vault" && host.CanIgnore(action.Id));
         Category = action.Category;
         Detail = action.Detail;
         Recommendation = action.Recommendation;
@@ -178,6 +179,7 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
             if (unknown > 0) parts.Add($"{unknown} not checked");
             int info = Count(FindingStatus.Info);
             if (info > 0) parts.Add($"{info} for your information");
+            if (_posture.IgnoredCount > 0) parts.Add($"{_posture.IgnoredCount} ignored");
             return string.Join("  ·  ", parts);
         }
     }
@@ -187,6 +189,14 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
         : $"Scanned at {_scan.StartedAt:HH:mm} on {_scan.StartedAt:d MMM yyyy} (took {_scan.Duration.TotalSeconds:0.0} seconds)";
 
     public bool HasUnchecked => HasScore && _posture.Findings.Any(f => f.Status == FindingStatus.Unknown);
+
+    /// <summary>Always said next to the score, so an ignored problem is never hidden.</summary>
+    public string IgnoredNote => _posture.IgnoredCount switch
+    {
+        0 => "",
+        1 => "The score leaves out 1 item you chose to ignore. It is still listed below, marked \"ignored\".",
+        int n => $"The score leaves out {n} items you chose to ignore. They are still listed below, marked \"ignored\".",
+    };
 
     /// <summary>Before a scan in this session: when the last one was, from dashboard.json.</summary>
     public string LastScanText => _scan is null ? ScanReminder.LastScanText(_history.LastScan, _history.LastScore, DateTimeOffset.Now) : "";
@@ -234,6 +244,8 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
         _ => 4,
     };
 
+    private static int Order(ScanFinding f) => f.Ignored ? 5 : Severity(f.Status);
+
     /// <summary>Rows are built once per change (not on every binding read) so an opened row stays open.</summary>
     private void RebuildRows()
     {
@@ -250,7 +262,7 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
                 .GroupBy(f => f.Category)
                 .Select(g => new FindingGroupViewModel(
                     g.Key,
-                    g.OrderBy(f => Severity(f.Status)).Select(f => new FindingViewModel(f, this)).ToList()))
+                    g.OrderBy(Order).Select(f => new FindingViewModel(f, this)).ToList()))
                 .ToList();
         foreach (var f in _groups.SelectMany(g => g.Items)) f.Help.IsExpanded = open.Contains("f:" + f.Id);
     }
@@ -367,7 +379,32 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
     // ----- Refresh -----
 
     private SecurityPosture Build() =>
-        SecurityPosture.Build(_scan, vaultCreated: _vault.State != VaultState.Setup);
+        SecurityPosture.Build(_scan, vaultCreated: _vault.State != VaultState.Setup, _history.Ignored);
+
+    bool IFindingHost.CanIgnore(string id) => _posture.Findings.FirstOrDefault(f => f.Id == id) is { } f && SecurityPosture.CanIgnore(f);
+
+    /// <summary>"I know about this" / "Stop ignoring". Only changes what Aegis counts; Windows is not touched.</summary>
+    public void SetIgnored(string id, string title, bool ignore)
+    {
+        ErrorMessage = "";
+        if (ignore)
+        {
+            if (_posture.Findings.FirstOrDefault(f => f.Id == id) is not { } finding || !SecurityPosture.CanIgnore(finding)) return;
+            if (!Dialogs.Ask($"Ignore \"{title}\"?\n\nUse this only if you need it this way (for example, you use Remote Desktop on purpose). " +
+                             "It will still be shown, but it will no longer lower your score or appear in \"Fix these first\". " +
+                             "You can stop ignoring it at any time.", "Ignore this item?"))
+                return;
+        }
+
+        bool saved = ignore ? _history.Ignore(id) : _history.StopIgnoring(id);
+        if (!saved) { ErrorMessage = "That choice could not be saved. Check that Aegis SDS can write to its data folder."; return; }
+
+        Refresh();
+        StatusMessage = ignore ? $"\"{title}\" is now ignored." : $"\"{title}\" counts again.";
+        _app.Write(ActivityCategory.Dashboard, ignore ? "dashboard.ignored" : "dashboard.unignored",
+            ignore ? $"Chose to ignore \"{title}\" on the Security Dashboard." : $"Stopped ignoring \"{title}\" on the Security Dashboard.",
+            ignore ? ActivitySeverity.Warning : ActivitySeverity.Info);
+    }
 
     private void Refresh()
     {
@@ -383,6 +420,7 @@ public sealed class DashboardViewModel : ViewModelBase, IFindingHost
         Raise(nameof(Summary));
         Raise(nameof(ScannedAtText));
         Raise(nameof(HasUnchecked));
+        Raise(nameof(IgnoredNote));
         Raise(nameof(RunLabel));
         Raise(nameof(TopActions));
         Raise(nameof(HasActions));

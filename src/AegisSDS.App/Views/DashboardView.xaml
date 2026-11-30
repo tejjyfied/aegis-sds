@@ -22,6 +22,13 @@
                     <Button Style="{StaticResource LinkButton}" Content="{Binding ToggleText}" Margin="0,0,16,0"
                             Command="{Binding ToggleCommand}"
                             Visibility="{Binding HasHelp, Converter={StaticResource BoolToVis}}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="I know about this" Margin="0,0,16,0"
+                            Command="{Binding IgnoreCommand}"
+                            Visibility="{Binding CanIgnore, Converter={StaticResource BoolToVis}}"
+                            ToolTip="Keeps it listed but stops it lowering your score. For things you need this way on purpose."/>
+                    <Button Style="{StaticResource LinkButton}" Content="Stop ignoring" Margin="0,0,16,0"
+                            Command="{Binding StopIgnoringCommand}"
+                            Visibility="{Binding IsIgnored, Converter={StaticResource BoolToVis}}"/>
                     <Button Style="{StaticResource LinkButton}" Content="{Binding RecheckText}"
                             Command="{Binding RecheckCommand}"
                             Visibility="{Binding CanRecheck, Converter={StaticResource BoolToVis}}"
@@ -110,6 +117,9 @@
                     <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusText}" FontSize="13"/>
                 </StackPanel>
             </Border>
+
+            <!-- Ignored items are never hidden: say it next to the score -->
+            <TextBlock Text="{Binding IgnoredNote}" Style="{StaticResource StatusText}" FontSize="12" Margin="4,12,0,0"/>
 
             <!-- Note about checks that could not be read -->
             <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="4,12,0,0"

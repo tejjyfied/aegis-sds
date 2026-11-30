@@ -544,20 +544,131 @@ public sealed class VaultViewModel : ViewModelBase
 
     // ----- Encrypted copy and erase -----
 
-    /// <summary>Copies the vault file as it is (still encrypted, still needs the same password and key file).</summary>
-    public string? SaveEncryptedCopy(string destination)
+    public const string BackupFilter = "Aegis vault backup (*.aegisvault)|*.aegisvault|Older vault copies (*.db)|*.db|All files (*.*)|*.*";
+
+    /// <summary>
+    /// Asks where to save, then writes a backup: the vault exactly as it is, still encrypted, still locked by the same
+    /// master password (and key file). Returns false if the person cancelled or it failed (and says so).
+    /// </summary>
+    public bool BackUpVault()
     {
+        if (State != VaultState.Unlocked) return false;
+        string? path = Dialogs.AskSavePath("Back up the vault", BackupFilter, VaultBackup.SuggestedName(DateTime.Now));
+        if (path is null) return false;
         try
         {
-            File.Copy(_vault.FilePath, destination, overwrite: true);
-            _app.Write(ActivityCategory.Vault, "vault.copy.saved",
-                $"An encrypted copy of the vault was saved as {_app.LogName(destination)}. It still needs the same master password" +
-                (RequiresKeyFile ? " and key file." : "."), ActivitySeverity.Success);
+            var info = VaultBackup.Create(_vault, path);
+            _app.Write(ActivityCategory.Vault, "vault.backup.saved",
+                $"Vault backed up to {_app.LogName(path)} ({info.EntryCount} saved {(info.EntryCount == 1 ? "login" : "logins")}). " +
+                "It still needs the same master password" + (RequiresKeyFile ? " and key file." : "."), ActivitySeverity.Success);
+            Dialogs.Info("Backup saved. It is still encrypted and opens only with your master password" +
+                         (RequiresKeyFile ? " and key file" : "") +
+                         ".\n\nKeep it somewhere other than this PC, such as a USB stick, so a broken drive does not take both.",
+                         "Vault backed up");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or InvalidVaultBackupException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _app.Write(ActivityCategory.Vault, "vault.backup.failed", $"The vault backup could not be saved ({ex.GetType().Name}).",
+                ActivitySeverity.Error);
+            Dialogs.Info("The backup could not be saved: " + ex.Message, "Backup not saved");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// "Restore from a backup". Offered when there is no vault, or when the vault is unlocked. Never on the locked or
+    /// blocked screen, so it cannot be used to get around the lock-out: a blocked vault must be erased first.
+    /// </summary>
+    public void RestoreFromBackup()
+    {
+        if (State == VaultState.Locked || IsBusy) return;
+        string? path = Dialogs.AskOpenPath("Choose a vault backup", BackupFilter);
+        if (path is null) return;
+
+        VaultBackupInfo info;
+        try
+        {
+            info = VaultBackup.Inspect(path);
+        }
+        catch (InvalidVaultBackupException ex)
+        {
+            Dialogs.Info(ex.Message, "Not a vault backup");
+            return;
+        }
+
+        bool replaces = State == VaultState.Unlocked;
+        if (Dialogs.RestoreVault(path, info, replaces, (password, keyFile) => TryRestoreAsync(path, password, keyFile)))
+            StatusMessage = "";
+    }
+
+    /// <summary>Runs one restore try. Null when it worked; otherwise what to tell the person. Wrong tries count towards the lock-out.</summary>
+    private async Task<string?> TryRestoreAsync(string backupPath, string password, string? keyFile)
+    {
+        var status = _app.Lockout.Check();
+        if (!status.CanTry)
+            return status.Blocked
+                ? "Too many wrong master passwords. Restoring is not possible now."
+                : $"Too many wrong tries. You can try again in {Duration(status.Wait)}.";
+
+        bool replaced = State == VaultState.Unlocked;
+        IsBusy = true;
+        try
+        {
+            string? kept = await Task.Run(() => VaultBackup.Restore(backupPath, _vault.FilePath, password, keyFile));
+
+            // The key in memory belonged to the old vault. Open the restored one with the password just proven.
+            _vault.Lock();
+            _app.Lockout.RecordSuccess();
+            await Task.Run(() => _vault.Unlock(password, keyFile));
+            RequiresKeyFile = _vault.RequiresKeyFile();
+
+            _app.Write(ActivityCategory.Vault, "vault.restored",
+                $"The vault was restored from the backup {_app.LogName(backupPath)}" +
+                (kept is not null ? ". The previous vault was kept aside, still encrypted, until the vault is erased." : "."),
+                ActivitySeverity.Success);
+
+            EnterUnlocked();
+            ShowOptions = false;
+            OptionsMessage = "";
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (WrongMasterPasswordException)
         {
-            return "The copy could not be saved: " + ex.Message;
+            var after = _app.Lockout.RecordFailure();
+            _app.Write(ActivityCategory.Vault, "vault.restore.failed",
+                $"Restoring a backup failed: wrong master password or key file ({after.Failures} wrong {(after.Failures == 1 ? "try" : "tries")} in a row).",
+                ActivitySeverity.Security);
+            if (after.Blocked)
+                _app.Write(ActivityCategory.Vault, "vault.lockout.blocked",
+                    $"The vault was blocked after {after.Failures} wrong tries in a row. It can now only be erased.", ActivitySeverity.Security);
+            RefreshLockout();
+            string what = keyFile is not null ? "That master password or key file does not open this backup." : "That is not the master password of this backup.";
+            return after.Blocked ? what + " Too many wrong tries: the vault is now blocked."
+                 : after.Wait > TimeSpan.Zero ? what + $" Wait {Duration(after.Wait)} before trying again."
+                 : what + " Nothing was changed.";
+        }
+        catch (KeyFileRequiredException)
+        {
+            return "This backup also needs its key file.";
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return "The key file could not be found. Choose it again.";
+        }
+        catch (InvalidVaultBackupException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _app.Write(ActivityCategory.Vault, "vault.restore.error", $"Restoring a backup failed ({ex.GetType().Name}).", ActivitySeverity.Error);
+            return (replaced ? "Nothing was changed. " : "") + "The backup could not be restored: " + ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -570,19 +681,12 @@ public sealed class VaultViewModel : ViewModelBase
         if (State == VaultState.Setup) return;
 
         if (State == VaultState.Unlocked &&
-            Dialogs.Ask("Before erasing, do you want to save an encrypted copy of your vault? " +
-                        "It would still need your current master password" + (RequiresKeyFile ? " and key file" : "") + " to open.",
-                        "Save a copy first?"))
+            Dialogs.Ask("Before erasing, do you want to back up your vault? " +
+                        "The backup would still need your current master password" + (RequiresKeyFile ? " and key file" : "") + " to open.",
+                        "Back up first?"))
         {
-            string? path = Dialogs.AskSavePath("Save an encrypted copy of the vault", "Aegis SDS vault copy (*.db)|*.db",
-                $"AegisSDS-vault-copy-{DateTime.Now:yyyy-MM-dd}.db");
-            if (path is null) return; // they wanted a copy but cancelled: do not go on to erase
-            string? error = SaveEncryptedCopy(path);
-            if (error is not null)
-            {
-                Dialogs.Info(error + "\n\nThe vault was not erased.", "Copy not saved");
-                return;
-            }
+            // They wanted a backup but cancelled, or it failed: do not go on to erase.
+            if (!BackUpVault()) return;
         }
 
         bool? includeBackups = Dialogs.ConfirmEraseVault(_app.Purger.FindBackups().Count, RequiresKeyFile);

@@ -54,8 +54,11 @@ public sealed record ScanFinding(
 {
     public IReadOnlyList<string> Items { get; init; } = Array.Empty<string>();
 
+    /// <summary>The person chose "I know about this" for it. Shown, but left out of the score and the to-do list.</summary>
+    public bool Ignored { get; init; }
+
     /// <summary>True when it counts towards the score.</summary>
-    public bool IsScored => (Status is FindingStatus.Pass or FindingStatus.Warn or FindingStatus.Fail) && Weight > 0;
+    public bool IsScored => (Status is FindingStatus.Pass or FindingStatus.Warn or FindingStatus.Fail) && Weight > 0 && !Ignored;
 }
 
 public enum SecurityRating { Good, NeedsAttention, AtRisk }

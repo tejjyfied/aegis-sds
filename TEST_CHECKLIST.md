@@ -7,7 +7,7 @@ Tip: to see the first-run welcome again, close the app and delete `%LOCALAPPDATA
 ## Automated tests
 | ID | Steps | Expected | Type |
 |---|---|---|---|
-| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422, Phase 5: 473, Phase 7: 487) 📷 | Unit |
+| AT-01 | `dotnet test` in `C:\aegisSDS` | All tests pass (Phase 1: 301, Phase 2: 347, Phase 3: 400, Phase 4: 422, Phase 5: 473, Phase 7: 487, extras: 526) 📷 | Unit |
 
 ## Settings (Phase 1)
 | ID | Steps | Expected | Type |
@@ -159,3 +159,23 @@ Safe test file: the EICAR test file is a harmless text file that every antivirus
 | PF-01 | `set AEGIS_PERF=1` then the performance test (see README) | Timings printed and saved to `%TEMP%\aegis-perf-results.txt` 📷 | Performance |
 | PF-02 | `powershell -ExecutionPolicy Bypass -File tools\measure-app.ps1` | Start-up time, idle memory, idle CPU near 0, memory after a scan; saved to `perf-app-results.txt` 📷 | Performance |
 | PF-03 | Run `build-exe.cmd`, copy `publish\AegisSDS.exe` to a PC without .NET | Starts and works | System |
+
+## Extra features (30 Nov)
+| ID | Steps | Expected | Type |
+|---|---|---|---|
+| BR-01 | Unlock vault → Vault options → Back up vault…, save to a USB stick or Desktop | `Aegis vault backup <date>.aegisvault` saved; message says keep it off this PC; log row 📷 | System |
+| BR-02 | Open the backup in Notepad | Unreadable; no entry titles or passwords visible | Security |
+| BR-03 | Add an entry, then Restore from a backup… and choose BR-01's file, type a wrong password | "Not the master password of this backup. Nothing was changed."; vault unchanged; wrong-try count goes up 📷 | Security |
+| BR-04 | Restore again with the right password | Vault unlocked showing the backup's entries (the new entry is gone); a `vault.before-restore-*.db` file next to vault.db | System |
+| BR-05 | Lock the vault | No "Restore" button on the locked screen | Security |
+| BR-06 | Erase vault, then on the first-run screen click Restore from a backup… | Vault comes back from the backup 📷 | System |
+| BR-07 | Erase vault | The `before-restore` copy is erased too; the backup on USB is not touched | Security |
+| FO-01 | File Encryption → Add a folder…, choose a folder with subfolders | All files listed as "sub\name"; note says how many were added and what was left out 📷 | System |
+| FO-02 | Encrypt them, then add the same folder again | Now only .aegis files are found and offered to decrypt | System |
+| FO-03 | Add C:\Windows or your whole user folder | Refused with a plain reason | Security |
+| FO-04 | Settings → set an output folder, encrypt a folder with subfolders | Output has the same subfolders | System |
+| IG-01 | Turn on Remote Desktop, scan, open it → I know about this → Yes | Shown as "Problem (ignored)" in grey; score goes up; "The score leaves out 1 item…" shown 📷 | System |
+| IG-02 | Click Stop ignoring | Counts again; score drops back | System |
+| IG-03 | Open the Firewall or Antivirus item | No "I know about this" button | Security |
+| VT-01 | Check 5 different files quickly with a free key | 5th shows "Trying again in N s (wait 1 of 3)" and finishes by itself 📷 | System |
+| VT-02 | During the countdown click Cancel | "Check cancelled. Nothing more was sent." | System |

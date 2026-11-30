@@ -295,3 +295,39 @@ Why encrypt is slower than decrypt: encrypting writes the file, then reads it al
 487 unit tests, in 22 files. The new `SecurityRulesTests` checks the source code itself for the rules above, so a future change that adds a listener, a password reset or a registry write fails the build's tests.
 
 **Version.** The app is now version 1.0.0 (shown in the Activity Log on start).
+
+---
+
+## Extra features (Shoulds, 30 Nov)
+
+### 25. Vault backup and restore
+**Back up vault** (Credential Vault → Vault options) saves the vault as `Aegis vault backup 2026-11-30.aegisvault`. The backup is the vault exactly as it is, still encrypted. It opens only with the same master password (and key file). There is no separate backup password, so **this is not a recovery path**: someone who forgot the master password cannot use a backup either.
+- Made with SQLite's own backup feature (a consistent copy even mid-write), written to a temp file, checked, then moved into place.
+- The wrong-try counter is not copied into the backup.
+- **Restore from a backup** is offered on the first-run screen (new PC, or after erasing) and in Vault options. It is **never offered on the locked or blocked screen**, so it cannot be used to get around the lock-out: a blocked vault must be erased first.
+- Restoring first unlocks a private copy with the password typed. Only if that works is the current vault replaced, so a wrong password changes nothing. Every wrong try counts towards the lock-out like a normal unlock.
+- The replaced vault is kept aside (`vault.before-restore-<date>.db`, still encrypted) in case the wrong backup was chosen; **Erase vault** removes it too.
+- Old format-1 backups are upgraded when restored; the backup file itself is left untouched.
+- Logged: `vault.backup.saved`, `vault.restored`, `vault.restore.failed` (count only).
+- **Use case UC-13 Back up and restore vault.**
+- Limitation: a backup is only as current as the day it was made.
+
+### 26. Encrypt a whole folder
+**Add a folder…** on File Encryption (or drag a folder in). Every file in it and its subfolders is added to the list and handled like any batch: same password, verify-after-encrypt, progress, cancel, and the same after-encrypt choice.
+- A folder with normal files is encrypted; any `.aegis` files already in it are left alone. A folder of only `.aegis` files is decrypted. So a folder is never "mixed".
+- Hidden and system files (desktop.ini, Thumbs.db) are left out. **Links and junctions are never followed**, so a link cannot pull in files from elsewhere.
+- The same protected places as shredding are refused (Windows, Program Files, Aegis's own data, a whole drive, the whole user folder). More than 2,000 files is refused, so a wrong choice is noticed before hours of work.
+- With an output folder set in Settings, subfolders are kept (`Output\Invoices\2026\a.pdf.aegis`), so two files with the same name never collide.
+- The list shows "2026\invoice.pdf" and a note like "Added 14 files from "Invoices" (with its subfolders). Left out: 2 files already encrypted."
+
+### 27. Dashboard: "I know about this"
+For things a shop needs on purpose (Remote Desktop, a shared folder), an item can be marked **I know about this**.
+- It stays listed with its real status plus "(ignored)" in grey, but no longer lowers the score or appears in "Fix these first". **Stop ignoring** undoes it.
+- The score always says how many items are ignored, so nothing is hidden.
+- **Cannot be ignored:** the most important protections (weight 3: antivirus, real-time protection, firewall, open ports, automatic sign-in, recent updates) and the vault, because there is no everyday reason to live without them.
+- Asks first (default No). Saved as check ids only in `dashboard.json`. Logged.
+
+### 28. VirusTotal limit: countdown and retry
+A free key allows 4 lookups a minute. When VirusTotal says the limit is reached, the File Check now waits (for as long as VirusTotal asks, 5 s to 2 min, otherwise 1 minute) with a visible countdown, then tries again by itself, up to 3 times. The file is fingerprinted once; only the lookup is repeated. **Cancel** stops it at any point. If it is still limited after 3 waits, the message says the daily limit (500) is probably reached and to try tomorrow.
+
+**Version 1.1.0. Tests: 526.**

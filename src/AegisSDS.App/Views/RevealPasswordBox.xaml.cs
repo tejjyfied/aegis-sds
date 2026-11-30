@@ -27,6 +27,13 @@ public partial class RevealPasswordBox : UserControl
         set => PwHidden.Password = value ?? "";
     }
 
+    /// <summary>Puts the cursor in the field (whichever of hidden or shown is visible).</summary>
+    public void FocusInput()
+    {
+        if (Toggle.IsChecked == true) PwVisible.Focus();
+        else PwHidden.Focus();
+    }
+
     /// <summary>Empties the field and goes back to hidden.</summary>
     public void Clear()
     {

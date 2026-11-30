@@ -8,6 +8,8 @@ public interface IFindingHost
     void OpenLink(string title, string link);
     void CopyCommand(string title, string command);
     Task RecheckAsync(string id);
+    void SetIgnored(string id, string title, bool ignore);
+    bool CanIgnore(string id);
     bool IsBusy { get; }
 }
 
@@ -33,11 +35,16 @@ public sealed class HelpViewModel : ViewModelBase
     private bool _expanded;
     private bool _rechecking;
 
-    public HelpViewModel(IFindingHost host, string id, string title, Guidance? guidance, bool canRecheck)
+    public HelpViewModel(IFindingHost host, string id, string title, Guidance? guidance, bool canRecheck,
+        bool canIgnore = false, bool isIgnored = false)
     {
         _host = host;
         _id = id;
         _title = title;
+        CanIgnore = canIgnore && !isIgnored;
+        IsIgnored = isIgnored;
+        IgnoreCommand = new RelayCommand(_ => _host.SetIgnored(_id, _title, true), _ => !_host.IsBusy);
+        StopIgnoringCommand = new RelayCommand(_ => _host.SetIgnored(_id, _title, false), _ => !_host.IsBusy);
         WhyItMatters = guidance?.WhyItMatters ?? "";
         Steps = (guidance?.Steps ?? Array.Empty<string>()).Select((s, i) => $"{i + 1}.  {s}").ToList();
         // A link is offered only if it is on the allowlist, so a bad entry can never launch anything else.
@@ -72,6 +79,12 @@ public sealed class HelpViewModel : ViewModelBase
 
     public bool CanRecheck { get; }
 
+    /// <summary>"I know about this" is offered (a warning or problem that is not one of the most important protections).</summary>
+    public bool CanIgnore { get; }
+    public bool IsIgnored { get; }
+    public RelayCommand IgnoreCommand { get; }
+    public RelayCommand StopIgnoringCommand { get; }
+
     public bool IsExpanded
     {
         get => _expanded;
@@ -103,7 +116,14 @@ public sealed class FindingViewModel
         Recommendation = finding.Recommendation ?? "";
         Items = finding.Items;
         (StatusLabel, Glyph, Color) = StatusDisplay.For(finding.Status);
-        Help = new HelpViewModel(host, finding.Id, finding.Title, finding.Guidance, canRecheck: true);
+        if (finding.Ignored)
+        {
+            // The real status stays in the words; the colour goes grey so it does not shout.
+            StatusLabel += " (ignored)";
+            Color = "#8B93A5";
+        }
+        Help = new HelpViewModel(host, finding.Id, finding.Title, finding.Guidance, canRecheck: true,
+            canIgnore: AegisSDS.Core.Dashboard.SecurityPosture.CanIgnore(finding), isIgnored: finding.Ignored);
     }
 
     public string Id { get; }
@@ -113,9 +133,9 @@ public sealed class FindingViewModel
     public bool HasRecommendation => Recommendation.Length > 0;
     public IReadOnlyList<string> Items { get; }
     public bool HasItems => Items.Count > 0;
-    public string StatusLabel { get; }
+    public string StatusLabel { get; private set; }
     public string Glyph { get; }
-    public string Color { get; }
+    public string Color { get; private set; }
     public HelpViewModel Help { get; }
 }
 

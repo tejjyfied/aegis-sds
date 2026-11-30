@@ -23,14 +23,27 @@ public sealed record SecurityPosture(
     IReadOnlyList<ScanFinding> Findings,
     IReadOnlyList<RecommendedAction> Actions)
 {
+    /// <summary>How many problems the person has chosen to ignore. Shown next to the score so it is never hidden.</summary>
+    public int IgnoredCount => Findings.Count(f => f.Ignored && f.Status is FindingStatus.Warn or FindingStatus.Fail);
+
+    /// <summary>
+    /// Whether "I know about this" is offered. Only for warnings and problems, never for the vault, and never for the
+    /// most important protections (weight 3: antivirus, firewall, automatic sign-in, updates, open ports), because
+    /// there is no everyday reason to live without those.
+    /// </summary>
+    public static bool CanIgnore(ScanFinding f) =>
+        f.Id != "vault" && f.Weight is > 0 and < 3 && f.Status is FindingStatus.Warn or FindingStatus.Fail;
+
     /// <summary>
     /// Pulls the latest scan and the state of the Credential Vault into one score and one ordered to-do list.
     /// With no scan yet there is no score, because a number built from a single item would mislead.
     /// </summary>
-    public static SecurityPosture Build(ScanResult? scan, bool vaultCreated)
+    public static SecurityPosture Build(ScanResult? scan, bool vaultCreated, IReadOnlyCollection<string>? ignored = null)
     {
         var findings = new List<ScanFinding>();
-        if (scan is not null) findings.AddRange(scan.Findings);
+        if (scan is not null)
+            findings.AddRange(scan.Findings.Select(f =>
+                ignored is not null && ignored.Contains(f.Id) && CanIgnore(f) ? f with { Ignored = true } : f));
         findings.Add(VaultFinding(vaultCreated));
 
         // No scan, or a scan where nothing could be read, means no score: the vault alone would give a false 100.
@@ -40,7 +53,7 @@ public sealed record SecurityPosture(
         for (int i = 0; i < findings.Count; i++)
         {
             var f = findings[i];
-            if (f.Status is not (FindingStatus.Warn or FindingStatus.Fail)) continue;
+            if (f.Status is not (FindingStatus.Warn or FindingStatus.Fail) || f.Ignored) continue;
 
             int gain = 0;
             if (score is int current)

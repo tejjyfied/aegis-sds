@@ -121,15 +121,13 @@ public partial class VaultView : UserControl
         if (Vm is not null) Vm.ShowOptions = !Vm.ShowOptions;
     }
 
-    private void SaveCopy_Click(object sender, RoutedEventArgs e)
+    private void BackUp_Click(object sender, RoutedEventArgs e) => Vm?.BackUpVault();
+
+    private void Restore_Click(object sender, RoutedEventArgs e)
     {
-        if (Vm is null) return;
-        string? path = Dialogs.AskSavePath("Save an encrypted copy of the vault", "Aegis SDS vault copy (*.db)|*.db",
-            $"AegisSDS-vault-copy-{DateTime.Now:yyyy-MM-dd}.db");
-        if (path is null) return;
-        string? error = Vm.SaveEncryptedCopy(path);
-        Dialogs.Info(error ?? "Saved. The copy still needs your master password" +
-            (Vm.RequiresKeyFile ? " and key file" : "") + " to open.", "Encrypted copy");
+        Vm?.RestoreFromBackup();
+        SetupPassword.Clear();
+        SetupConfirm.Clear();
     }
 
     private async void EraseVault_Click(object sender, RoutedEventArgs e)

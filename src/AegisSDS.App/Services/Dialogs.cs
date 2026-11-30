@@ -55,6 +55,14 @@ public static class Dialogs
         return window.ShowDialog() == true ? window.IncludeBackups : null;
     }
 
+    /// <summary>The restore window. True once a backup has been restored.</summary>
+    public static bool RestoreVault(string backupPath, AegisSDS.Core.Vault.VaultBackupInfo info, bool replacesVault,
+        Func<string, string?, Task<string?>> restore)
+    {
+        var window = new Views.RestoreVaultWindow(backupPath, info, replacesVault, restore) { Owner = Owner };
+        return window.ShowDialog() == true;
+    }
+
     /// <summary>The shredding confirmation (always shown). True only if the person confirmed.</summary>
     public static bool ConfirmShred(AegisSDS.Core.Files.ShredPlan plan, int passes, string storageNote)
     {

@@ -41,13 +41,16 @@ public sealed class VaultPurger
     /// <summary>Test seam: called with each file's path after it is overwritten and before it is deleted.</summary>
     public Action<string>? BeforeDelete { get; set; }
 
-    /// <summary>Backup copies Aegis SDS made of this vault (for example before the format upgrade).</summary>
+    /// <summary>Copies Aegis SDS made of this vault next to it (before the format upgrade, or before a restore).</summary>
     public IReadOnlyList<string> FindBackups()
     {
         string? folder = Path.GetDirectoryName(_vaultPath);
         if (folder is null || !Directory.Exists(folder)) return Array.Empty<string>();
         string stem = Path.GetFileNameWithoutExtension(_vaultPath);
-        return Directory.GetFiles(folder, stem + ".v1-backup-*.db").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        // Copies made before a format upgrade, and the vault kept aside when a backup was restored over it.
+        return Directory.GetFiles(folder, stem + ".v1-backup-*.db")
+            .Concat(Directory.GetFiles(folder, stem + ".before-restore-*.db"))
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public PurgeResult Purge(bool includeBackups)

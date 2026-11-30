@@ -45,6 +45,12 @@ public partial class FilesView : UserControl
 
     // ----- Encrypt / decrypt -----
 
+    private void AddFolder_Click(object sender, RoutedEventArgs e)
+    {
+        string? folder = Dialogs.AskFolder("Choose a folder to encrypt or decrypt (its subfolders are included)");
+        if (folder is not null) Vm?.AddFiles(new[] { folder });
+    }
+
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Choose files to encrypt or decrypt", CheckFileExists = true, Multiselect = true };

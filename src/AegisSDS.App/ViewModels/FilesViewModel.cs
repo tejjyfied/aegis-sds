@@ -21,7 +21,17 @@ public sealed class FileRowViewModel : ViewModelBase
     }
 
     public string Path { get; }
-    public string Name => System.IO.Path.GetFileName(Path);
+
+    /// <summary>The folder this file came from when a whole folder was added; null for files added one by one.</summary>
+    public string? FolderRoot { get; init; }
+
+    /// <summary>Its subfolder inside <see cref="FolderRoot"/> ("" for the top).</summary>
+    public string RelativeFolder { get; init; } = "";
+
+    /// <summary>The file name, with its subfolder when it came from a folder ("2026\invoice.pdf").</summary>
+    public string Name => RelativeFolder.Length == 0
+        ? System.IO.Path.GetFileName(Path)
+        : System.IO.Path.Combine(RelativeFolder, System.IO.Path.GetFileName(Path));
     public long Size { get; }
     public string SizeText => SizeFormat.Bytes(Size);
     public RelayCommand RemoveCommand { get; }
@@ -65,6 +75,7 @@ public sealed class FilesViewModel : ViewModelBase
     private string _errorMessage = "";
     private string _summary = "";
     private string _afterMessage = "";
+    private string _folderMessage = "";
     private bool _busy;
     private bool _hideNames;
     private double _progress;
@@ -162,6 +173,9 @@ public sealed class FilesViewModel : ViewModelBase
     public string Summary { get => _summary; private set => Set(ref _summary, value); }
     public string AfterMessage { get => _afterMessage; private set => Set(ref _afterMessage, value); }
 
+    /// <summary>"Added 14 files from Invoices (with subfolders). Left out: ..."</summary>
+    public string FolderMessage { get => _folderMessage; private set => Set(ref _folderMessage, value); }
+
     /// <summary>The single output to show in Explorer, when there is exactly one.</summary>
     public string? ResultPath => Files.Select(f => f.OutputPath).Where(p => p is not null).ToList() is [var only] ? only : null;
     public bool HasResultPath => ResultPath is not null;
@@ -177,26 +191,61 @@ public sealed class FilesViewModel : ViewModelBase
         ErrorMessage = "";
         ClearResults();
 
-        bool skippedFolder = false;
+        FolderMessage = "";
+        var folderNotes = new List<string>();
         foreach (string path in paths)
         {
-            if (Directory.Exists(path)) { skippedFolder = true; continue; }
-            if (!File.Exists(path) || Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))) continue;
-
-            FileRowViewModel? row = null;
-            row = new FileRowViewModel(path, new RelayCommand(_ => { if (!_busy && row is not null) { Files.Remove(row); RaiseList(); } }));
-            Files.Add(row);
+            if (Directory.Exists(path))
+            {
+                AddFolder(path, folderNotes);
+                continue;
+            }
+            AddRow(path, null, "");
         }
 
-        if (skippedFolder)
-            ErrorMessage = "Folders cannot be encrypted here yet. Choose the files inside the folder instead.";
+        FolderMessage = string.Join("\n", folderNotes);
         RaiseList();
+    }
+
+    /// <summary>Adds every file in a folder and its subfolders (see FolderScan for what is left out and why).</summary>
+    private void AddFolder(string folder, List<string> notes)
+    {
+        var scan = FolderScan.Expand(folder, ShredGuard.ForThisPC(_app.Paths.DataFolder));
+        string name = System.IO.Path.GetFileName(scan.Folder);
+        if (scan.Refused is not null)
+        {
+            ErrorMessage = scan.Refused;
+            return;
+        }
+        if (scan.IsEmpty)
+        {
+            notes.Add($"\"{name}\" has no files that can be encrypted or decrypted. " + FolderScan.SkippedText(scan));
+            return;
+        }
+
+        int added = scan.Files.Count(f => AddRow(f.Path, scan.Folder, f.RelativeFolder));
+        string verb = scan.Kind == BatchKind.Decrypt ? "encrypted files to decrypt" : "files";
+        notes.Add($"Added {added} {verb} from \"{name}\" (with its subfolders). " + FolderScan.SkippedText(scan));
+    }
+
+    private bool AddRow(string path, string? folderRoot, string relativeFolder)
+    {
+        if (!File.Exists(path) || Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))) return false;
+        FileRowViewModel? row = null;
+        row = new FileRowViewModel(path, new RelayCommand(_ => { if (!_busy && row is not null) { Files.Remove(row); RaiseList(); } }))
+        {
+            FolderRoot = folderRoot,
+            RelativeFolder = relativeFolder,
+        };
+        Files.Add(row);
+        return true;
     }
 
     public void ClearFiles()
     {
         Files.Clear();
         ErrorMessage = "";
+        FolderMessage = "";
         ClearResults();
         Strength.Reset();
         RaiseList();
@@ -286,10 +335,15 @@ public sealed class FilesViewModel : ViewModelBase
             });
             var token = _cts.Token;
             var paths = rows.Select(r => r.Path).ToList();
+            var rowFor = rows.ToDictionary(r => r.Path, StringComparer.OrdinalIgnoreCase);
             var results = await Task.Run(() => FileBatch.Run(paths,
-                (file, fileProgress, t) => encrypt
-                    ? service.EncryptOne(file, password, options, fileProgress, t)
-                    : service.DecryptOne(file, password, options.OutputFolder, fileProgress, t),
+                (file, fileProgress, t) =>
+                {
+                    var fileOptions = OptionsFor(rowFor[file], options);
+                    return encrypt
+                        ? service.EncryptOne(file, password, fileOptions, fileProgress, t)
+                        : service.DecryptOne(file, password, fileOptions.OutputFolder, fileProgress, t);
+                },
                 progress, token));
 
             ShowResults(rows, results, encrypt);
@@ -309,6 +363,18 @@ public sealed class FilesViewModel : ViewModelBase
             _cts.Dispose();
             _cts = null;
         }
+    }
+
+    /// <summary>
+    /// With an output folder set in Settings, files that came from a folder keep their subfolders under it
+    /// (Output\Invoices\2026\...), so two "invoice.pdf" files in different subfolders never end up side by side.
+    /// </summary>
+    private static EncryptOptions OptionsFor(FileRowViewModel row, EncryptOptions options)
+    {
+        if (options.OutputFolder is null || row.FolderRoot is null) return options;
+        string folder = FolderScan.OutputFolderFor(options.OutputFolder, row.FolderRoot, row.RelativeFolder);
+        Directory.CreateDirectory(folder);
+        return options with { OutputFolder = folder };
     }
 
     private void ShowResults(List<FileRowViewModel> rows, IReadOnlyList<FileOpResult> results, bool encrypt)
