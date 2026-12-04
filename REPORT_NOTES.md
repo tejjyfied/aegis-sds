@@ -101,22 +101,24 @@ For `.aegis` files, after 3 wrong passwords in a row each try waits a little (2 
 
 **Security reasoning.** A wrong password fails the GCM check on the key slot, so the old "verifier" record is no longer needed. SQLite `secure_delete` is on, so an old slot is overwritten when the slot changes (there is a test for this).
 
-### 7. Key file (second factor)
+### 7. Key file (second factor): PARTLY WORK IN PROGRESS
+**Status (4 Dec).** Tested by hand and working: creating a vault with a key file, unlocking with password + key file, refusing a missing, wrong or edited key file, and refusing to add a key file with the wrong master password (CV-16 to CV-21 passed). **Work in progress:** adding a key file to an existing vault and removing it again (CV-22, CV-23) were not tested by hand; they are covered by the automated tests only. In the report, present key-file creation and unlock as done, and adding/removing a key file later as work in progress.
+
 **What it does.** Optional. At vault creation ("Also require a key file") or later under Vault options, the user picks "Create a new key file" (Aegis writes 64 random bytes, refusing to overwrite an existing file) or "Use an existing file" (any file that will never change). From then on the vault needs the master password **and** the file. Adding or removing it asks for the master password again (and the current key file, to remove it). It re-wraps the vault key; the master password is not changed, so this is **not** a "change master password" feature. An explicit acknowledgement is required: "if I lose or change this key file, my vault cannot be opened by anyone".
 
 **How it works.** Key-encryption key = HMAC-SHA256(PBKDF2(master password), "AegisSDS key file v1" ‖ SHA-256(key file)). Same idea as KeePassXC (already in the report's case study). Fully offline.
 
-**Use case.** Changes UC-01 (Create vault) and UC-02 (Unlock vault). New: **UC-10 Manage key file.**
+**Use case.** Changes UC-01 (Create vault) and UC-02 (Unlock vault). New: **UC-10 Manage key file (adding/removing later: work in progress).**
 
 **Screens to capture.** Setup with the key-file box ticked. Locked screen with the "Key file: Choose…" row. Vault options panel.
 
 **Limitations.** Losing or editing the key file means losing the vault, and there is no recovery. Aegis does not remember where the key file is, so the user picks it at every unlock. A key file only helps if it is kept away from the PC (for example on a USB stick); a key file sitting next to `vault.db` adds little. Windows Hello and authenticator codes were considered and dropped (decision 29 Nov).
 
 ### 8. Other Phase 2 changes
-- "Save an encrypted copy" (Vault options) copies `vault.db` as it is. The copy still needs the same password and key file. This is the offline alternative to cloud sync. (Restoring a copy = put it back as `vault.db`; a guided restore is a Should item.)
+- "Save an encrypted copy" (Vault options) copies `vault.db` as it is. This was later replaced by **Back up vault** and **Restore from a backup** (section 25).
 - The unlocked header shows the real auto-lock time from Settings (it used to say "5 minutes" always).
 
-**Claims to update in the report:** the vault design section (key slots, upgrade); the use case list (UC-09, UC-10); and Table 1.1 / scope, which should list the lockout and erase.
+**Claims to update in the report:** the vault design section (key slots, upgrade); the use case list (UC-09, and UC-10 with adding/removing a key file later marked as work in progress); and Table 1.1 / scope, which should list the lockout and erase.
 
 ---
 
@@ -294,7 +296,7 @@ Measured on the development PC on 30 Nov 2026: 12 logical processors, Windows 11
 - 1 GB encrypts in under 4 seconds and memory barely moves (+6 MB), so even large files are fine on an ordinary shop PC.
 - Idle CPU of 0.00% confirms the low-footprint requirement: Aegis SDS does nothing in the background. The 656 ms after start-up is .NET finishing its start-up work once.
 - Shredding at 1.6 GB/s on this PC's SSD shows how fast the drive accepts writes, which is also why the app warns that shredding cannot guarantee removal on SSDs.
-- The Dashboard scan takes about 6 seconds, most of it waiting on Windows (WMI queries for Defender, BitLocker and accounts).
+- The Dashboard scan takes about 6 seconds. Most checks are quick registry reads; the slower ones ask Windows through WMI (Defender, BitLocker, accounts), which is the likely cause, though the time per check was not measured separately.
 
 Earlier figures from the 2-core development container (122 ms key derivation, 173 MB/s encrypt) show the same pattern on a much slower machine.
 
