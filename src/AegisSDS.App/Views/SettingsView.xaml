@@ -5,7 +5,7 @@
     <!-- DataContext is a SettingsViewModel -->
     <Grid HorizontalAlignment="Stretch">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MaxWidth="760"/>
+            <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
         <StackPanel>

@@ -88,7 +88,10 @@
 
         <!-- Content -->
         <ScrollViewer x:Name="ContentScroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="40,36">
-            <ContentControl Content="{Binding Current}" Focusable="False"/>
+            <!-- One width limit for every page. Pages fill the space up to it; on wider screens the page is
+                 centred (a stretched element with a MaxWidth is centred by WPF), so there is no empty band on the right. -->
+            <ContentControl Content="{Binding Current}" Focusable="False"
+                            MaxWidth="1360" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
         </ScrollViewer>
 
         <!-- First run: a short welcome with two plain choices -->
